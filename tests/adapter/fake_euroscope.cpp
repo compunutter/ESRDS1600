@@ -1,0 +1,1223 @@
+#include <algorithm>
+// A stand-in for EuroScope that the finished plugin is run in: just enough of its interface to
+// open a display, move the aircraft, click and save.
+//   run <ESExeter.dll> <sector file> <folder for pictures>
+#include <windows.h>
+
+#include "EuroScopePlugIn.h"		// a copy that exports instead of imports, made by build.ps1
+
+#include "../../ESExeter/Geo.hpp"
+#include "../../ESExeter/Layout.hpp"
+#include "../../ESExeter/SettingsWindow.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+using ESExeter::GeoPoint;
+
+namespace
+{
+
+struct Aircraft
+{
+	std::string callsign, squawk, type, destination;
+	std::vector<GeoPoint> places;		// newest first
+	int level = 0, rate = 0, speed = 0;
+	double track = 0.0;
+	bool planned = false, mine = false;
+	int state = EuroScopePlugIn::FLIGHT_PLAN_STATE_NON_CONCERNED;
+	int cleared = 0;
+};
+
+struct Object
+{
+	int type;
+	std::string id;
+	RECT area;
+	bool moveable;
+};
+
+struct Runway
+{
+	std::string airport, names[2];
+	bool arrivals[2], departures[2];
+};
+
+struct World
+{
+	std::vector<Aircraft> aircraft;
+	std::map<std::string, std::string> asr;
+	std::map<std::string, std::string> settings;
+	std::vector<std::string> messages;
+	std::vector<Object> objects;
+	std::vector<std::string> log;
+	std::string asel;
+	RECT window = { 0, 0, 1600, 940 };
+	int toolbar = 28, chat = 820;
+	double middleLat = 53.0, middleLon = -2.0, scale = 1.0;		// pixels per nm
+	bool refresh = false, connected = true;
+	int stored = 0;				// values given for the .asr
+	// Two airfields with the same runway, as Exeter and Bournemouth are.
+	std::vector<Runway> runways = { { "EGHH Bournemouth", { "08", "26" }, { true, false }, { true, false } },
+		{ "EGTE Exeter", { "08", "26" }, { false, true }, { true, false } } };
+	bool sectorSelected = false;
+	std::string displayName;
+	bool displayFlags[4] = {};
+	EuroScopePlugIn::CPlugIn* plugin = nullptr;
+};
+
+World g_World;
+int g_Failed = 0, g_Checked = 0;
+
+#define CHECK(condition) \
+	do { ++g_Checked; if (!(condition)) { ++g_Failed; std::printf("FAILED line %d: %s\n", __LINE__, #condition); } } while (false)
+
+const double NM_PER_LON = 36.06;
+const DWORD APPROACH = 0x16E296;		// of the RNP fixes, as in the bitmap
+
+// Handles are one more than the number of the aircraft, so that none of them is null.
+Aircraft* Of(void* handle) { return handle == nullptr ? nullptr : &g_World.aircraft[reinterpret_cast<std::size_t>(handle) - 1]; }
+void* HandleOf(const std::string& callsign)
+{
+	for (std::size_t i = 0; i < g_World.aircraft.size(); ++i)
+		if (g_World.aircraft[i].callsign == callsign)
+			return reinterpret_cast<void*>(i + 1);
+	return nullptr;
+}
+
+// As EuroScope 3.2 has them: the radar is between the toolbar and the chat, and the last pixel
+// is left out. Before there is a toolbar, the radar has no height at all.
+RECT RadarArea() { return { 0, g_World.toolbar, g_World.window.right - 1, g_World.toolbar == 0 ? 0 : g_World.chat }; }
+
+
+} // namespace
+
+// The members of these classes are private, but each of them is only a handle or two.
+template <typename Class> Class WithHandle(void* first, void* second = nullptr)
+{
+	Class object;
+	void* const handles[2] = { first, second };
+	std::memcpy(&object, handles, sizeof(Class) < sizeof handles ? sizeof(Class) : sizeof handles);
+	return object;
+}
+template <typename Class> void* HandleIn(const Class& object, int which = 0)
+{
+	void* handle;
+	std::memcpy(&handle, reinterpret_cast<const char*>(&object) + which * sizeof handle, sizeof handle);
+	return handle;
+}
+
+namespace EuroScopePlugIn
+{
+
+CPosition CRadarTargetPositionData::GetPosition(void) const
+{
+	const GeoPoint place = Of(HandleIn(*this))->places[reinterpret_cast<std::size_t>(HandleIn(*this, 1)) - 1];
+	CPosition position;
+	position.m_Latitude = place.lat;
+	position.m_Longitude = place.lon;
+	return position;
+}
+int CRadarTargetPositionData::GetRadarFlags(void) const { return Of(HandleIn(*this))->squawk.empty() ? RADAR_POSITION_PRIMARY : 7; }
+int CRadarTargetPositionData::GetReportedGS(void) const { return Of(HandleIn(*this))->speed; }
+int CRadarTargetPositionData::GetFlightLevel(void) const { return Of(HandleIn(*this))->level; }
+bool CRadarTargetPositionData::GetTransponderC(void) const { return !Of(HandleIn(*this))->squawk.empty(); }
+bool CRadarTargetPositionData::GetTransponderI(void) const { return false; }
+const char* CRadarTargetPositionData::GetSquawk(void) const { return Of(HandleIn(*this))->squawk.c_str(); }
+
+const char* CFlightPlanData::GetDestination(void) const { return Of(HandleIn(*this))->destination.c_str(); }
+const char* CFlightPlanData::GetAircraftFPType(void) const { return Of(HandleIn(*this))->type.c_str(); }
+
+bool CFlightPlan::StartTracking(void) { g_World.log.push_back("track " + Of(HandleIn(*this))->callsign); Of(HandleIn(*this))->mine = true; return true; }
+bool CFlightPlan::EndTracking(void) { g_World.log.push_back("release " + Of(HandleIn(*this))->callsign); Of(HandleIn(*this))->mine = false; return true; }
+void CFlightPlan::AcceptHandoff(void) { g_World.log.push_back("accept " + Of(HandleIn(*this))->callsign); Of(HandleIn(*this))->mine = true; Of(HandleIn(*this))->state = FLIGHT_PLAN_STATE_ASSUMED; }
+bool CFlightPlan::GetTrackingControllerIsMe(void) const { return Of(HandleIn(*this))->mine; }
+int CFlightPlan::GetState(void) const { return Of(HandleIn(*this))->state; }
+int CFlightPlan::GetClearedAltitude(void) const { return Of(HandleIn(*this))->cleared; }
+CFlightPlanData CFlightPlan::GetFlightPlanData(void) const { return WithHandle<CFlightPlanData>(HandleIn(*this)); }
+
+const char* CRadarTarget::GetCallsign(void) const { return Of(HandleIn(*this))->callsign.c_str(); }
+double CRadarTarget::GetTrackHeading(void) const { return Of(HandleIn(*this))->track; }
+int CRadarTarget::GetVerticalSpeed(void) const { return Of(HandleIn(*this))->rate; }
+CRadarTargetPositionData CRadarTarget::GetPosition(void) const { return WithHandle<CRadarTargetPositionData>(HandleIn(*this), reinterpret_cast<void*>(1)); }
+CRadarTargetPositionData CRadarTarget::GetPreviousPosition(const CRadarTargetPositionData Current) const
+{
+	const std::size_t next = reinterpret_cast<std::size_t>(HandleIn(Current, 1)) + 1;
+	return next > Of(HandleIn(*this))->places.size() ? CRadarTargetPositionData()
+		: WithHandle<CRadarTargetPositionData>(HandleIn(*this), reinterpret_cast<void*>(next));
+}
+CFlightPlan CRadarTarget::GetCorrelatedFlightPlan(void) const { return Of(HandleIn(*this))->planned ? WithHandle<CFlightPlan>(HandleIn(*this)) : CFlightPlan(); }
+
+const char* CController::GetPositionId(void) const { return "TEN"; }
+
+CPlugIn::CPlugIn(int CompatibilityCode, const char* sPlugInName, const char*, const char*, const char*) : m_pPluginData(NULL)
+{
+	CHECK(CompatibilityCode == COMPATIBILITY_CODE);
+	CHECK(std::string(sPlugInName) == "ESExeter");
+}
+CPlugIn::~CPlugIn(void) {}
+void CPlugIn::RegisterDisplayType(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated)
+{
+	g_World.displayName = sDisplayName;
+	const bool flags[4] = { NeedRadarContent, GeoReferenced, CanBeSaved, CanBeCreated };
+	std::memcpy(g_World.displayFlags, flags, sizeof flags);
+}
+const char* CPlugIn::GetDataFromSettings(const char* sVariableName)
+{
+	const auto found = g_World.settings.find(sVariableName);
+	return found == g_World.settings.end() ? NULL : found->second.c_str();
+}
+void CPlugIn::SaveDataToSettings(const char* sVariableName, const char*, const char* sValue) { g_World.settings[sVariableName] = sValue; }
+void CPlugIn::DisplayUserMessage(const char*, const char*, const char* sMessage, bool, bool, bool, bool, bool) { g_World.messages.push_back(sMessage); }
+int CPlugIn::GetConnectionType(void) const { return g_World.connected ? CONNECTION_TYPE_DIRECT : CONNECTION_TYPE_NO; }
+CController CPlugIn::ControllerMyself(void) const { return CController(); }
+CRadarTarget CPlugIn::RadarTargetSelect(const char* sCallsign) const { return WithHandle<CRadarTarget>(HandleOf(sCallsign)); }
+CRadarTarget CPlugIn::RadarTargetSelectASEL(void) const { return WithHandle<CRadarTarget>(HandleOf(g_World.asel)); }
+CRadarTarget CPlugIn::RadarTargetSelectFirst(void) const { return WithHandle<CRadarTarget>(g_World.aircraft.empty() ? nullptr : reinterpret_cast<void*>(1)); }
+CRadarTarget CPlugIn::RadarTargetSelectNext(CRadarTarget CurrentTarget) const
+{
+	const std::size_t next = reinterpret_cast<std::size_t>(HandleIn(CurrentTarget)) + 1;
+	return WithHandle<CRadarTarget>(next > g_World.aircraft.size() ? nullptr : reinterpret_cast<void*>(next));
+}
+CFlightPlan CPlugIn::FlightPlanSelect(const char* sCallsign) const
+{
+	void* const handle = HandleOf(sCallsign);
+	return handle != nullptr && Of(handle)->planned ? WithHandle<CFlightPlan>(handle) : CFlightPlan();
+}
+void CPlugIn::SetASELAircraft(const CRadarTarget RadarTarget) { g_World.asel = Of(HandleIn(RadarTarget))->callsign; }
+
+void CPlugIn::SelectActiveSectorfile(void) { g_World.sectorSelected = true; }
+CSectorElement CPlugIn::SectorFileElementSelectFirst(int ElementType) const
+{
+	CSectorElement element;
+	element.m_ElementType = ElementType;
+	element.m_Position = g_World.sectorSelected && ElementType == SECTOR_ELEMENT_RUNWAY && !g_World.runways.empty() ? 0 : -1;
+	return element;
+}
+CSectorElement CPlugIn::SectorFileElementSelectNext(CSectorElement CurrentElement, int ElementType) const
+{
+	CHECK(ElementType == CurrentElement.m_ElementType);
+	if (++CurrentElement.m_Position >= static_cast<int>(g_World.runways.size()))
+		CurrentElement.m_Position = -1;
+	return CurrentElement;
+}
+const char* CSectorElement::GetAirportName(void) const { return g_World.runways[m_Position].airport.c_str(); }
+const char* CSectorElement::GetRunwayName(int Index) const { return g_World.runways[m_Position].names[Index].c_str(); }
+bool CSectorElement::IsElementActive(bool Departure, int Index)
+{
+	return (Departure ? g_World.runways[m_Position].departures : g_World.runways[m_Position].arrivals)[Index];
+}
+
+CRadarScreen::CRadarScreen(void) : m_pRadarView(NULL), m_pPlugIn(g_World.plugin) {}
+RECT CRadarScreen::GetRadarArea(void) { return RadarArea(); }
+RECT CRadarScreen::GetToolbarArea(void) { return { 0, 0, g_World.window.right - 1, g_World.toolbar }; }
+RECT CRadarScreen::GetChatArea(void) { return { 0, g_World.toolbar == 0 ? 0 : g_World.chat, g_World.window.right - 1, g_World.window.bottom }; }
+POINT CRadarScreen::ConvertCoordFromPositionToPixel(CPosition Pos)
+{
+	const RECT area = RadarArea();
+	return { std::lround((area.left + area.right) / 2.0 + (Pos.m_Longitude - g_World.middleLon) * NM_PER_LON * g_World.scale),
+		std::lround((area.top + area.bottom) / 2.0 - (Pos.m_Latitude - g_World.middleLat) * 60.0 * g_World.scale) };
+}
+void CRadarScreen::GetDisplayArea(CPosition* pLeftDown, CPosition* pRightUp)
+{
+	const RECT area = RadarArea();
+	const double lat = (area.bottom - area.top) / 2.0 / g_World.scale / 60.0, lon = (area.right - area.left) / 2.0 / g_World.scale / NM_PER_LON;
+	pLeftDown->m_Latitude = g_World.middleLat - lat;
+	pLeftDown->m_Longitude = g_World.middleLon - lon;
+	pRightUp->m_Latitude = g_World.middleLat + lat;
+	pRightUp->m_Longitude = g_World.middleLon + lon;
+}
+void CRadarScreen::SetDisplayArea(CPosition LeftDown, CPosition RightUp)
+{
+	const RECT area = RadarArea();
+	g_World.middleLat = (LeftDown.m_Latitude + RightUp.m_Latitude) / 2.0;
+	g_World.middleLon = (LeftDown.m_Longitude + RightUp.m_Longitude) / 2.0;
+	g_World.scale = std::min((area.bottom - area.top) / ((RightUp.m_Latitude - LeftDown.m_Latitude) * 60.0),
+		(area.right - area.left) / ((RightUp.m_Longitude - LeftDown.m_Longitude) * NM_PER_LON));
+	g_World.refresh = true;
+}
+void CRadarScreen::RequestRefresh(void) { g_World.refresh = true; }
+void CRadarScreen::AddScreenObject(int ObjectType, const char* sObjectId, RECT Area, bool Moveable, const char*)
+{
+	g_World.objects.push_back({ ObjectType, sObjectId, Area, Moveable });
+}
+void CRadarScreen::SaveDataToAsr(const char* sVariableName, const char* sVariableDescription, const char* sValue)
+{
+	CHECK(std::string(sValue).find(':') == std::string::npos && std::string(sVariableName).find(':') == std::string::npos && *sVariableDescription != '\0');
+	g_World.asr[sVariableName] = sValue;
+	++g_World.stored;
+}
+const char* CRadarScreen::GetDataFromAsr(const char* sVariableName)
+{
+	const auto found = g_World.asr.find(sVariableName);
+	return found == g_World.asr.end() ? NULL : found->second.c_str();
+}
+void CRadarScreen::StartTagFunction(const char* sCallsign, const char* sItemPlugInName, int, const char*, const char* sFunctionPlugInName,
+	int FunctionId, POINT, RECT)
+{
+	CHECK(sItemPlugInName == NULL && sFunctionPlugInName == NULL);
+	g_World.log.push_back("popup " + std::to_string(FunctionId) + " " + sCallsign);
+}
+
+} // namespace EuroScopePlugIn
+
+namespace
+{
+
+EuroScopePlugIn::CRadarScreen* g_Screen = nullptr;
+HDC g_Context = NULL;
+void* g_Bits = nullptr;
+
+void Draw()
+{
+	g_World.refresh = false;
+	g_World.objects.clear();
+	for (int phase = 0; phase <= 3; ++phase)
+		g_Screen->OnRefresh(g_Context, phase);
+}
+
+// Lets time pass as EuroScope does, with its timers and a new picture when one was asked for.
+void Wait(int milliseconds)
+{
+	const ULONGLONG end = GetTickCount64() + milliseconds;
+	while (GetTickCount64() < end)
+	{
+		MSG message;
+		while (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE))
+			DispatchMessageA(&message);
+		if (g_World.refresh && g_Screen != nullptr)
+			Draw();
+		Sleep(5);
+	}
+}
+
+void Save(const std::string& path)
+{
+	GdiFlush();
+	BITMAPFILEHEADER file = {};
+	BITMAPINFOHEADER info = { sizeof info, g_World.window.right, -g_World.window.bottom, 1, 32 };
+	file.bfType = 0x4D42;
+	file.bfOffBits = sizeof file + sizeof info;
+	file.bfSize = file.bfOffBits + g_World.window.right * g_World.window.bottom * 4;
+	std::ofstream output(path, std::ios::binary);
+	output.write(reinterpret_cast<const char*>(&file), sizeof file).write(reinterpret_cast<const char*>(&info), sizeof info);
+	output.write(static_cast<const char*>(g_Bits), g_World.window.right * g_World.window.bottom * 4);
+}
+
+ESExeter::Settings g_Looks;		// as the display should have them
+ESExeter::Layout Panel() { return ESExeter::MakeLayout(RadarArea(), g_Looks); }
+
+POINT MiddleOf(const RECT& area) { return { (area.left + area.right) / 2, (area.top + area.bottom) / 2 }; }
+
+// The last object under the point, as if on top.
+bool Hit(POINT point, Object& hit)
+{
+	for (auto object = g_World.objects.rbegin(); object != g_World.objects.rend(); ++object)
+		if (PtInRect(&object->area, point))
+		{
+			hit = *object;
+			return true;
+		}
+	g_World.log.push_back("nothing there");
+	return false;
+}
+
+void Click(POINT point, int button = EuroScopePlugIn::BUTTON_LEFT)
+{
+	Object hit;
+	if (!Hit(point, hit))
+		return;
+	g_Screen->OnClickScreenObject(hit.type, hit.id.c_str(), point, hit.area, button);
+	Draw();
+}
+
+// Windows gives every message its time, which the plugin tells them apart by.
+void NextMessage()
+{
+	Sleep(20);
+	PostThreadMessageA(GetCurrentThreadId(), WM_NULL, 0, 0);
+	MSG message;
+	while (PeekMessageA(&message, NULL, WM_NULL, WM_NULL, PM_REMOVE)) {}
+}
+
+// Quick presses on one place. It is not known which way EuroScope tells of the second, so all of
+// them are tried: as a click like any other, as a double click, or as both.
+enum class Second { Click, Double, DoubleThenClick, BothAtOnce };
+void PressQuickly(POINT point, int times, Second second)
+{
+	const int left = EuroScopePlugIn::BUTTON_LEFT;
+	for (int i = 0; i < times; ++i)
+	{
+		Object hit;
+		if (!Hit(point, hit))
+			return;
+		const bool twice = i % 2 == 1 && second != Second::Click;
+		NextMessage();
+		if (!twice)
+			g_Screen->OnButtonDownScreenObject(hit.type, hit.id.c_str(), point, hit.area, left);
+		else if (second != Second::BothAtOnce)
+			g_Screen->OnDoubleClickScreenObject(hit.type, hit.id.c_str(), point, hit.area, left);
+		NextMessage();
+		if (!twice || second != Second::Double)
+			g_Screen->OnClickScreenObject(hit.type, hit.id.c_str(), point, hit.area, left);
+		if (twice && second == Second::BothAtOnce)
+			g_Screen->OnDoubleClickScreenObject(hit.type, hit.id.c_str(), point, hit.area, left);
+		Draw();
+	}
+}
+
+void Cell(int index) { Click(MiddleOf(Panel().cells[index])); }
+
+// The buttons of the main menu, and the one that leads back to it.
+enum { MAPS, QNH_ENTRY, CODE_CALLSIGN, PAGE_SELECT, FILTER_SELECT, FILTER_SETUP, LABELS, CHAN_SELECT, RANGE_UP, RANGE_DOWN, CURSOR_CONTROL,
+	TRAILS_VECTORS, TARGET, DEFAULT, ALARM_ACK, ENG };
+const int MAIN = 15;
+
+// The mouse, which the plugin asks Windows for. It is taken from here instead, so that the real one
+// is left alone.
+bool g_Mouse = false;
+POINT g_MouseAt = {};
+HWND g_MouseWindow = NULL;
+
+BOOL WINAPI MousePosition(POINT* point)
+{
+	*point = g_MouseAt;
+	return g_Mouse;
+}
+
+HWND WINAPI MouseWindow(POINT) { return g_MouseWindow; }
+
+// Has a module call another function in place of one that it imports by name.
+bool Replace(HMODULE module, const char* name, void* function)
+{
+	BYTE* const base = reinterpret_cast<BYTE*>(module);
+	const auto headers = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+	auto library = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + headers->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+	for (; library->Name != 0; ++library)
+	{
+		auto import = reinterpret_cast<IMAGE_THUNK_DATA*>(base + library->OriginalFirstThunk);
+		auto address = reinterpret_cast<void**>(base + library->FirstThunk);
+		for (; import->u1.AddressOfData != 0; ++import, ++address)
+		{
+			if (IMAGE_SNAP_BY_ORDINAL(import->u1.Ordinal)
+				|| std::strcmp(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + import->u1.AddressOfData)->Name, name) != 0)
+				continue;
+			DWORD before = 0;
+			VirtualProtect(address, sizeof *address, PAGE_READWRITE, &before);
+			*address = function;
+			VirtualProtect(address, sizeof *address, before, &before);
+			return true;
+		}
+	}
+	return false;
+}
+
+DWORD PixelAt(LONG x, LONG y)
+{
+	GdiFlush();
+	return static_cast<const DWORD*>(g_Bits)[y * g_World.window.right + x] & 0xFFFFFF;
+}
+
+// How many pixels in an area have a colour, which is red, green and blue here.
+int Count(const RECT& area, DWORD color)
+{
+	int count = 0;
+	for (LONG y = area.top; y < area.bottom; ++y)
+		for (LONG x = area.left; x < area.right; ++x)
+			count += PixelAt(x, y) == color ? 1 : 0;
+	return count;
+}
+
+DWORD ColorAt(const GeoPoint& place)
+{
+	EuroScopePlugIn::CPosition position;
+	position.m_Latitude = place.lat;
+	position.m_Longitude = place.lon;
+	const POINT at = g_Screen->ConvertCoordFromPositionToPixel(position);
+	return PixelAt(at.x, at.y);
+}
+
+const Object* Find(int type, const char* id)
+{
+	for (const Object& object : g_World.objects)
+		if (object.type == type && object.id == id)
+			return &object;
+	return nullptr;
+}
+
+// The settings window, from where the plugin has put its title.
+ESExeter::SettingsWindow::Place Window()
+{
+	ESExeter::SettingsWindow window;
+	const Object* const title = Find(6, "settings title");
+	CHECK(title != nullptr);
+	if (title != nullptr)
+		window.MoveTo(RadarArea(), { title->area.left, title->area.top });
+	return window.PlaceOn(RadarArea());
+}
+
+double Range()
+{
+	return Panel().Radius() / g_World.scale;
+}
+
+bool Centred(const GeoPoint& place)
+{
+	EuroScopePlugIn::CPosition position;
+	position.m_Latitude = place.lat;
+	position.m_Longitude = place.lon;
+	const POINT at = g_Screen->ConvertCoordFromPositionToPixel(position), middle = Panel().Centre();
+	return std::abs(at.x - middle.x) <= 2 && std::abs(at.y - middle.y) <= 2;
+}
+
+// Whether the symbol of an RNP fix is at that place on the screen.
+bool FixAtPixel(POINT at)
+{
+	GdiFlush();
+	int found = 0;
+	for (int y = at.y - 3; y <= at.y + 3; ++y)
+		for (int x = at.x - 3; x <= at.x + 3; ++x)
+			found += (static_cast<const DWORD*>(g_Bits)[y * g_World.window.right + x] & 0xFFFFFF) == APPROACH ? 1 : 0;
+	return found > 8;
+}
+
+bool FixAt(const GeoPoint& place, bool inset = false)
+{
+	EuroScopePlugIn::CPosition position;
+	position.m_Latitude = place.lat;
+	position.m_Longitude = place.lon;
+	if (!inset)
+		return FixAtPixel(g_Screen->ConvertCoordFromPositionToPixel(position));
+	// The inset is on the airfield, 20 miles to its nearest edge, and true to scale.
+	const RECT area = Panel().inset;
+	const GeoPoint field = { 50.734167, -3.413889 };
+	const double pixels = std::min(area.right - area.left, area.bottom - area.top) / 2.0 / 20.0;
+	const double bearing = ESExeter::Bearing(field, place) * 3.14159265358979 / 180.0, distance = ESExeter::DistanceNm(field, place) * pixels;
+	return FixAtPixel({ std::lround((area.left + area.right) / 2.0 + distance * std::sin(bearing)),
+		std::lround((area.top + area.bottom) / 2.0 - distance * std::cos(bearing)) });
+}
+
+std::string LastLog() { return g_World.log.empty() ? "" : g_World.log.back(); }
+
+void Add(const char* callsign, const char* squawk, double bearing, double distance, double track, int speed, int level, int rate, bool planned)
+{
+	Aircraft aircraft;
+	aircraft.callsign = callsign;
+	aircraft.squawk = squawk;
+	const GeoPoint place = ESExeter::Destination({ 50.734167, -3.413889 }, bearing, distance);
+	for (int i = 0; i < 9; ++i)
+		aircraft.places.push_back(ESExeter::Destination(place, track + 180.0, speed * 5.0 * i / 3600.0));
+	aircraft.track = track;
+	aircraft.speed = speed;
+	aircraft.level = level;
+	aircraft.rate = rate;
+	aircraft.planned = planned;
+	aircraft.type = "B738";
+	aircraft.destination = "EGTE";
+	g_World.aircraft.push_back(aircraft);
+}
+
+} // namespace
+
+extern "C" __declspec(dllexport) int Run(int count, char** arguments)
+{
+	if (count < 4)
+		return std::puts("run <ESExeter.dll> <sector file> <folder for pictures>"), 2;
+	const std::string folder = arguments[3];
+
+	// A profile that names the sector file, for the plugin to find.
+	const std::string profile = folder + "\\adapter_test.prf";
+	std::ofstream(profile, std::ios::binary) << "Settings\tsector\t" << arguments[2] << "\r\n";
+	SetEnvironmentVariableA("ESEXETER_PROFILE", profile.c_str());
+
+	const HDC screen = GetDC(NULL);
+	BITMAPINFO info = {};
+	info.bmiHeader = { sizeof info.bmiHeader, g_World.window.right, -g_World.window.bottom, 1, 32 };
+	g_Context = CreateCompatibleDC(screen);
+	SelectObject(g_Context, CreateDIBSection(g_Context, &info, DIB_RGB_COLORS, &g_Bits, NULL, 0));
+	ReleaseDC(NULL, screen);
+
+	Add("EXS4PB", "0402", 78, 9, 256, 210, 3600, -900, true);
+	Add("BEE52F", "0411", 180, 14, 10, 250, 6500, -1400, true);
+	Add("GBNVD", "7000", 300, 16, 140, 95, 1900, 0, false);
+	Add("VIR26C", "4446", 311, 30, 75, 441, 31500, 1200, true);
+	Add("PARKED", "0403", 0, 0.1, 0, 0, 100, 0, true);
+	Add("FARAWAY", "2000", 20, 330, 0, 400, 30000, 0, true);
+	Add("GLIDER", "", 330, 12, 90, 60, 3000, 0, false);
+	g_World.aircraft[1].state = EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED;
+
+	const HMODULE module = LoadLibraryA(arguments[1]);
+	CHECK(module != NULL);
+	if (module == NULL)
+		return std::printf("Error %lu\n", GetLastError()), 1;
+	CHECK(Replace(module, "GetCursorPos", reinterpret_cast<void*>(&MousePosition)) && Replace(module, "WindowFromPoint", reinterpret_cast<void*>(&MouseWindow)));
+	g_MouseWindow = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, g_World.window.right, g_World.window.bottom, NULL, NULL, NULL, NULL);
+	typedef void (*Init)(EuroScopePlugIn::CPlugIn**);
+	const Init init = reinterpret_cast<Init>(GetProcAddress(module, "EuroScopePlugInInit"));
+	const auto exit = reinterpret_cast<void (*)()>(GetProcAddress(module, "EuroScopePlugInExit"));
+	CHECK(init != NULL && exit != NULL);
+	init(&g_World.plugin);
+	CHECK(g_World.plugin != nullptr);
+	CHECK(g_World.displayName == "Exeter Radar" && !g_World.displayFlags[0] && g_World.displayFlags[1] && g_World.displayFlags[2] && g_World.displayFlags[3]);
+	CHECK(g_World.plugin->OnRadarScreenCreated("Something else", true, true, true, true) == NULL);
+
+	// A new display comes up on Exeter at 40 miles, whatever EuroScope showed.
+	const GeoPoint head = { 50.730280, -3.417222 };
+	g_Screen = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
+	CHECK(g_Screen != nullptr);
+	g_Screen->OnAsrContentLoaded(false);
+	const int toolbar = g_World.toolbar;
+	const double scale = g_World.scale;
+	g_World.toolbar = 0;
+	Draw();
+	Wait(500);
+	CHECK(g_World.objects.empty() && g_World.scale == scale);
+	g_World.toolbar = toolbar;
+	Draw();
+	Wait(1000);
+	CHECK(std::fabs(Range() - 40.0) < 0.15);
+	CHECK(Centred(head));
+	g_World.plugin->OnNewMetarReceived("EGHH", "EGHH 241020Z 25012KT 9999 09/05 Q0999");
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
+	Draw();
+	Save(folder + "\\adapter_new.bmp");
+
+	// What can be clicked: the panel and the moving aircraft in reach, not the whole map.
+	CHECK(Find(1, "panel") != nullptr && Find(2, "map") == nullptr);
+	CHECK(Find(3, "EXS4PB") != nullptr && Find(4, "EXS4PB") != nullptr && Find(4, "EXS4PB")->moveable);
+	CHECK(Find(3, "PARKED") == nullptr && Find(3, "FARAWAY") == nullptr && Find(3, "GLIDER") == nullptr);
+
+	// Range from the menu, and by EuroScope's own zoom.
+	Cell(RANGE_UP);
+	CHECK(std::fabs(Range() - 50.0) < 0.2 && Centred(head));
+	Cell(RANGE_DOWN);
+	Cell(RANGE_DOWN);
+	CHECK(std::fabs(Range() - 30.0) < 0.15 && Centred(head));
+	Cell(ENG);
+	Cell(0);
+	Cell(3);
+	CHECK(std::fabs(Range() - 20.0) < 0.1 && Centred(head));
+	for (int i = 0; i < 20; ++i)
+		Cell(i % 2 == 0 ? 0 : 10);
+	Cell(MAIN);
+	CHECK(std::fabs(Range() - 120.0) < 0.6 && Centred(head));
+	CHECK(g_Screen->OnCompileCommand(".rds range 25") && std::fabs(Range() - 25.0) < 0.1);
+	CHECK(!g_Screen->OnCompileCommand(".rds") && !g_Screen->OnCompileCommand(".other range 25") && !g_Screen->OnCompileCommand(""));
+	g_World.scale /= 1.25;
+	Draw();
+	CHECK(std::fabs(Range() - 31.25) < 0.1);
+
+	// Selecting an aircraft and giving it orders.
+	Click(MiddleOf(Find(3, "BEE52F")->area));
+	CHECK(g_World.asel == "BEE52F");
+	Cell(0);
+	CHECK(LastLog() == "accept BEE52F");
+	Cell(2);
+	CHECK(LastLog() == "release BEE52F");
+	Cell(0);
+	CHECK(LastLog() == "track BEE52F");
+	const int functions[] = { 11, 14, 12, 31 };
+	for (int i = 0; i < 4; ++i)
+	{
+		Cell(4 + i);
+		CHECK(LastLog() == "popup " + std::to_string(functions[i]) + " BEE52F");
+	}
+	Click(MiddleOf(Find(3, "EXS4PB")->area), EuroScopePlugIn::BUTTON_RIGHT);
+	CHECK(LastLog() == "popup 8 EXS4PB" && g_World.asel == "EXS4PB");
+	Save(folder + "\\adapter_selected.bmp");
+	// The level in the label of the selected aircraft, which is its second line.
+	RECT label = Find(4, "EXS4PB")->area;
+	Click({ label.left + 8, label.top + (label.bottom - label.top) * 3 / 8 });
+	CHECK(LastLog() == "popup 11 EXS4PB");
+	Cell(8);
+	CHECK(Centred(g_World.aircraft[0].places[0]));
+
+	// A label stays where it is put, relative to the aircraft.
+	label = Find(4, "EXS4PB")->area;
+	OffsetRect(&label, 70, -90);
+	g_Screen->OnMoveScreenObject(4, "EXS4PB", { label.left, label.top }, label, true);
+	Draw();
+	CHECK(std::abs(Find(4, "EXS4PB")->area.left - label.left) <= 1 && std::abs(Find(4, "EXS4PB")->area.top - label.top) <= 1);
+	g_Screen->OnMoveScreenObject(4, "UNKNOWN", { 0, 0 }, label, true);
+
+	// Selected elsewhere in EuroScope.
+	g_World.asel = "GBNVD";
+	Wait(300);
+	Draw();
+	Cell(5);
+	CHECK(LastLog() == "popup 14 GBNVD");
+	Cell(MAIN);
+	Cell(TARGET);
+	Cell(7);
+	CHECK(LastLog() == "popup 31 GBNVD");
+	Cell(MAIN);
+
+	// A range and bearing line takes the whole map until both ends are marked.
+	Cell(CURSOR_CONTROL);
+	Cell(0);
+	CHECK(g_World.objects.size() == 1 && Find(2, "map") != nullptr);
+	Click({ 900, 300 });
+	Click({ 1100, 500 });
+	CHECK(Find(2, "map") == nullptr && Find(1, "panel") != nullptr);
+	Save(folder + "\\adapter_line.bmp");
+	Cell(0);
+	Click({ 900, 300 }, EuroScopePlugIn::BUTTON_RIGHT);
+	CHECK(Find(2, "map") == nullptr);
+	Cell(15);
+
+	// The settings window. Until it is open there is nothing of it.
+	CHECK(Find(5, "settings") == nullptr && Find(6, "settings title") == nullptr);
+	CHECK(!g_Screen->OnCompileCommand(".rds setting") && !g_World.plugin->OnCompileCommand(".rds settings"));
+	CHECK(g_Screen->OnCompileCommand(".rds settings"));
+	Draw();
+	CHECK(Find(5, "settings") != nullptr && Find(6, "settings title") != nullptr && Find(6, "settings title")->moveable);
+	const double shown = Range();
+	int percent = 100;
+	// As EuroScope 3.2 does, without telling the plugin that it is going to save.
+	const auto saved = [&](const char* name) { Wait(250); return g_World.asr[name]; };
+	Click(MiddleOf(Window().rows[3].more));
+	CHECK(saved("ExeterLabelText") == "110");
+	Click(MiddleOf(Window().rows[3].more), EuroScopePlugIn::BUTTON_RIGHT);
+	CHECK(saved("ExeterLabelText") == "110");
+	for (Second second : { Second::Click, Second::Double, Second::DoubleThenClick, Second::BothAtOnce })
+	{
+		PressQuickly(MiddleOf(Window().rows[2].more), 4, second);
+		CHECK(saved("ExeterMapText") == std::to_string(percent += 40));
+		Wait(600);
+		PressQuickly(MiddleOf(Window().rows[2].less), 3, second);
+		CHECK(saved("ExeterMapText") == std::to_string(percent -= 30));
+		Wait(600);
+	}
+	// The digits of the keypad have the same trouble.
+	Cell(QNH_ENTRY);
+	PressQuickly(MiddleOf(Panel().keys[9]), 1, Second::Click);
+	PressQuickly(MiddleOf(Panel().keys[1]), 1, Second::Click);
+	Wait(600);
+	PressQuickly(MiddleOf(Panel().keys[1]), 2, Second::DoubleThenClick);
+	Click(MiddleOf(Panel().accept));
+	Save(folder + "\\adapter_settings.bmp");
+	CHECK(saved("ExeterMapText") == std::to_string(percent));
+
+	// The panel grows with its text, and the range stays.
+	Click(MiddleOf(Window().rows[1].more));
+	g_Looks.panelText = 110;
+	CHECK(saved("ExeterPanelText") == "110" && std::fabs(Range() - shown) < 0.1);
+	Cell(0);
+	Cell(15);
+
+	// Dragged over the panel, it is still in reach, and the panel beside it as well.
+	RECT title = Find(6, "settings title")->area;
+	const LONG wide = title.right - title.left, high = title.bottom - title.top;
+	title = { 40, 300, 40 + wide, 300 + high };
+	g_Screen->OnMoveScreenObject(6, "settings title", { 60, 310 }, title, false);
+	Draw();
+	CHECK(Find(6, "settings title")->area.left == 40 && Find(6, "settings title")->area.top == 300);
+	const RECT whole = Window().whole;
+	for (const Object& object : g_World.objects)
+	{
+		RECT common;
+		CHECK(object.type >= 5 || !IntersectRect(&common, &object.area, &whole));
+	}
+	Object hit;
+	CHECK(Hit({ 60, 310 }, hit) && hit.type == 6 && Hit({ 10, 310 }, hit) && hit.type == 1);
+
+	// Over an aircraft, which then cannot be clicked through it.
+	Click(MiddleOf(Find(3, "BEE52F")->area));
+	const RECT plot = Find(3, "BEE52F")->area;
+	title = { plot.left - 60, plot.top - 60, plot.left - 60 + wide, plot.top - 60 + high };
+	g_Screen->OnMoveScreenObject(6, "settings title", { plot.left, plot.top }, title, true);
+	Draw();
+	CHECK(Find(3, "BEE52F") == nullptr);
+	Save(folder + "\\adapter_settings_moved.bmp");
+
+	// It works while a place is to be marked.
+	Cell(MAIN);
+	Cell(CURSOR_CONTROL);
+	Cell(0);
+	CHECK(Find(2, "map") != nullptr && Find(1, "panel") == nullptr);
+	Click(MiddleOf(Window().rows[1].less));
+	g_Looks.panelText = 100;
+	CHECK(saved("ExeterPanelText") == "100" && Find(2, "map") != nullptr);
+	Click({ 1300, 700 }, EuroScopePlugIn::BUTTON_RIGHT);
+	CHECK(Find(1, "panel") != nullptr);
+	Cell(15);
+
+	// The shape of the real monitor: the same range in the same place, and nothing beside it.
+	Click(MiddleOf(Window().rows[8].more));
+	g_Looks.monitor = true;
+	CHECK(saved("ExeterMonitor") == "1" && std::fabs(Range() - shown) < 0.1);
+	CHECK(Find(1, "panel")->area.left == Panel().area.left && Panel().area.left > 100);
+	Save(folder + "\\adapter_monitor.bmp");
+	Click({ 20, 400 });
+	CHECK(LastLog() == "nothing there");
+
+	// On a tall screen larger text takes room from the map.
+	Click(MiddleOf(Window().rows[8].less));
+	g_Looks.monitor = false;
+	const World landscape = g_World;
+	g_World.window.right = 700;
+	Draw();
+	Wait(300);
+	const double tall = Range();
+	const RECT map = Panel().map;
+	for (int i = 0; i < 4; ++i)
+		Click(MiddleOf(Window().rows[1].more));
+	g_Looks.panelText = 140;
+	const RECT less = Panel().map;
+	CHECK(less.bottom < map.bottom && saved("ExeterPanelText") == "140" && std::fabs(Range() - tall) < 0.1);
+	g_World.window = landscape.window;
+	g_World.scale = landscape.scale;
+	g_World.middleLat = landscape.middleLat;
+	g_World.middleLon = landscape.middleLon;
+	Draw();
+
+	Click(MiddleOf(Window().reset));
+	g_Looks = ESExeter::Settings();
+	CHECK(saved("ExeterPanelText") == "100" && saved("ExeterMapText") == "100" && saved("ExeterMonitor") == "0");
+	Click(MiddleOf(Window().close));
+	CHECK(Find(5, "settings") == nullptr && Find(6, "settings title") == nullptr);
+	CHECK(g_Screen->OnCompileCommand(".rds settings"));
+	Draw();
+	CHECK(Find(6, "settings title") != nullptr);
+	CHECK(g_Screen->OnCompileCommand(".rds settings"));
+	Draw();
+	CHECK(Find(6, "settings title") == nullptr);
+	Cell(ENG);
+	Cell(2);
+	CHECK(Find(6, "settings title") != nullptr);
+	Cell(2);
+	CHECK(Find(6, "settings title") == nullptr);
+	Cell(MAIN);
+
+	// The wind display. It is over the map, and what is under it cannot be clicked.
+	CHECK(Find(7, "wind") == nullptr && g_Screen->OnCompileCommand(".rds wind"));
+	Draw();
+	Save(folder + "\\adapter_wind.bmp");
+	CHECK(saved("ExeterWind") == "1" && Find(7, "wind") != nullptr && Find(7, "wind")->moveable);
+	RECT wind = Find(7, "wind")->area;
+	const LONG windWide = wind.right - wind.left, windHigh = wind.bottom - wind.top;
+	CHECK(wind.right == RadarArea().right && wind.top == RadarArea().top);
+	const auto moveWind = [&](LONG x, LONG y)
+	{
+		g_Screen->OnMoveScreenObject(7, "wind", { x + 5, y + 5 }, { x, y, x + windWide, y + windHigh }, false);
+		Draw();
+	};
+	const auto overlaps = [&](int type)
+	{
+		int count = 0;
+		RECT common;
+		for (const Object& object : g_World.objects)
+			for (const Object& over : g_World.objects)
+				count += over.type == type && object.type != type && IntersectRect(&common, &object.area, &over.area) ? 1 : 0;
+		return count;
+	};
+	const RECT bee = Find(3, "BEE52F")->area;
+	moveWind(bee.left - 40, bee.top - 40);
+	CHECK(Find(7, "wind")->area.left == bee.left - 40 && Find(7, "wind")->area.top == bee.top - 40);
+	CHECK(Find(3, "BEE52F") == nullptr && overlaps(7) == 0);
+	g_World.asel.clear();
+	const std::size_t before7 = g_World.log.size();
+	for (int button : { EuroScopePlugIn::BUTTON_LEFT, EuroScopePlugIn::BUTTON_RIGHT, EuroScopePlugIn::BUTTON_MIDDLE })
+		Click(MiddleOf(bee), button);
+	PressQuickly(MiddleOf(bee), 2, Second::DoubleThenClick);
+	CHECK(g_World.asel.empty() && g_World.log.size() == before7);
+	// Over the panel its buttons cannot be pressed through it, and those beside it can.
+	const RECT cell = Panel().cells[5];
+	moveWind(cell.left + 2, cell.top + 2);
+	CHECK(overlaps(7) == 0 && Find(1, "panel") != nullptr && Hit({ cell.left + 1, cell.top + 1 }, hit) && hit.type == 1 && Hit(MiddleOf(cell), hit) && hit.type == 7);
+	const RECT flag = Panel().flags[4];
+	moveWind(flag.left - 20, flag.top - 20);
+	Click(MiddleOf(flag));
+	PressQuickly(MiddleOf(flag), 1, Second::Click);
+	Wait(250);
+	CHECK(g_World.asr["ExeterOverride"] != "1");
+	// Under the settings window, which stays in reach as a whole.
+	CHECK(g_Screen->OnCompileCommand(".rds settings"));
+	Draw();
+	const RECT over = Window().whole;
+	moveWind(over.left - 60, over.top - 60);
+	CHECK(Find(7, "wind") != nullptr && !Find(7, "wind")->moveable && overlaps(5) == 0 && overlaps(6) == 0 && overlaps(7) == 0);
+	CHECK(Hit({ over.left - 50, over.top - 50 }, hit) && hit.type == 7 && Hit({ over.left + 5, over.top + 5 }, hit) && hit.type == 6);
+	Save(folder + "\\adapter_wind_under.bmp");
+	Click(MiddleOf(Window().rows[4].more));
+	CHECK(saved("ExeterWindSize") == "110" && overlaps(7) == 0);
+	Click(MiddleOf(Window().rows[9].more));
+	CHECK(saved("ExeterWind") == "0" && Find(7, "wind") == nullptr);
+	Click(MiddleOf(Window().rows[9].more));
+	Click(MiddleOf(Window().rows[4].less));
+	Click(MiddleOf(Window().close));
+	// While a place has to be marked, it is cut out of the map.
+	Cell(CURSOR_CONTROL);
+	Cell(0);
+	CHECK(Find(2, "map") != nullptr && Find(7, "wind") != nullptr && overlaps(7) == 0);
+	for (int i = 0; i < 3; ++i)
+		Click(MiddleOf(Find(7, "wind")->area));
+	CHECK(Find(2, "map") != nullptr && Find(1, "panel") == nullptr);
+	Click({ wind.left + 20, 600 }, EuroScopePlugIn::BUTTON_RIGHT);
+	Cell(15);
+	// What it shows changes with the METAR of Exeter and with the runway, and with nothing else.
+	const auto face = [&](const char* name = "wind")
+	{
+		Draw();
+		GdiFlush();
+		const RECT area = Find(7, name)->area;
+		std::vector<DWORD> pixels;
+		for (LONG y = area.top; y < area.bottom; ++y)
+			for (LONG x = area.left; x < area.right; ++x)
+				pixels.push_back(static_cast<const DWORD*>(g_Bits)[y * g_World.window.right + x] & 0xFFFFFF);
+		return pixels;
+	};
+	const std::vector<DWORD> first = face();
+	g_World.plugin->OnNewMetarReceived("EGHH", "EGHH 241050Z 01035KT 9999 09/05 Q0999");
+	CHECK(face() == first);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241050Z 29018G30KT 9999 09/05 Q1009");
+	const std::vector<DWORD> second = face();
+	CHECK(second != first && face() == second);
+	std::swap(g_World.runways[1].arrivals[0], g_World.runways[1].arrivals[1]);
+	g_World.plugin->OnAirportRunwayActivityChanged();
+	Wait(1300);
+	CHECK(face() != second);
+	std::swap(g_World.runways[1].arrivals[0], g_World.runways[1].arrivals[1]);
+	g_World.plugin->OnAirportRunwayActivityChanged();
+	Wait(1300);
+	CHECK(face() == second);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
+	CHECK(face() == first);
+	// The time beside the QNH is that of the METAR, or when it was entered.
+	const auto time = [&]
+	{
+		Draw();
+		const RECT status = Panel().status;
+		std::vector<DWORD> pixels;
+		for (LONG y = status.top + (status.bottom - status.top) * 60 / 100; y < status.top + (status.bottom - status.top) * 74 / 100; ++y)
+			for (LONG x = status.left + (status.right - status.left) * 68 / 100; x < status.right - 4; ++x)
+				pixels.push_back(PixelAt(x, y));
+		return pixels;
+	};
+	const auto written = [](const std::vector<DWORD>& pixels) { return std::count(pixels.begin(), pixels.end(), DWORD(255 << 16 | 178 << 8 | 214)); };
+	const std::vector<DWORD> twenty = time();
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241050Z 25012KT 9999 FEW020 09/05 Q1009");
+	CHECK(written(twenty) > 40 && time() != twenty);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
+	CHECK(time() == twenty);
+	CHECK(g_Screen->OnCompileCommand(".rds qnh 1009") && written(time()) > 40 && time() != twenty);
+	Cell(QNH_ENTRY);
+	Click(MiddleOf(Panel().accept));
+	CHECK(time() == twenty);
+	// The other two, each with what it takes from the METAR.
+	CHECK(g_Screen->OnCompileCommand(".rds pressure") && g_Screen->OnCompileCommand(".rds rvr") && !g_Screen->OnCompileCommand(".rds rvr 5"));
+	const std::vector<DWORD> pressure = face("pressure"), rvr = face("rvr");
+	Save(folder + "\\adapter_instruments.bmp");
+	CHECK(saved("ExeterPressure") == "1" && saved("ExeterRvr") == "1" && Find(7, "pressure")->moveable && Find(7, "rvr")->moveable && overlaps(7) == 0);
+	g_World.plugin->OnNewMetarReceived("EGHH", "EGHH 241050Z 25012KT 0300 R26/0300 FG 01/01 Q0999");
+	CHECK(face("pressure") == pressure && face("rvr") == rvr);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 0400 R26/0550U FG OVC001 09/05 Q1009");
+	const std::vector<DWORD> foggy = face("rvr");
+	CHECK(face("pressure") == pressure && foggy != rvr);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 0400 R26/0600U FG OVC001 09/05 Q1009");
+	CHECK(face("rvr") != foggy);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 0400 R26/0550U FG OVC001 09/05 Q1009");
+	CHECK(face("rvr") == foggy);
+	std::swap(g_World.runways[1].arrivals[0], g_World.runways[1].arrivals[1]);
+	g_World.plugin->OnAirportRunwayActivityChanged();
+	Wait(1300);
+	CHECK(face("rvr") != foggy && face("pressure") == pressure);
+	std::swap(g_World.runways[1].arrivals[0], g_World.runways[1].arrivals[1]);
+	g_World.plugin->OnAirportRunwayActivityChanged();
+	Wait(1300);
+	CHECK(face("rvr") == foggy);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 10/05 Q1009");
+	CHECK(face("pressure") != pressure && face("rvr") == rvr);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
+	CHECK(face("pressure") == pressure && face() == first);
+	// The one that was moved or clicked last is on top of the others, and can be dragged.
+	const auto move = [&](const char* name, LONG x, LONG y)
+	{
+		g_Screen->OnMoveScreenObject(7, name, { x + 5, y + 5 }, { x, y, x + windWide, y + windHigh }, false);
+		Draw();
+	};
+	const auto apart = [&]
+	{
+		int count = 0;
+		RECT common;
+		for (const Object& object : g_World.objects)
+			for (const Object& over : g_World.objects)
+				count += &object != &over && over.type == 7 && IntersectRect(&common, &object.area, &over.area) ? 1 : 0;
+		return count == 0;
+	};
+	const std::string windY = saved("ExeterWindY");
+	const RECT at = Find(7, "pressure")->area;
+	move("wind", at.left - 60, at.top - 60);
+	CHECK(apart() && Find(7, "wind")->moveable && !Find(7, "pressure")->moveable && face() == first);
+	CHECK(Hit({ at.right - 5, at.bottom - 5 }, hit) && hit.id == "pressure" && Hit({ at.left + 5, at.top + 5 }, hit) && hit.id == "wind");
+	Click({ at.right - 5, at.bottom - 5 });
+	CHECK(apart() && Find(7, "pressure")->moveable && !Find(7, "wind")->moveable && face("pressure") == pressure && EqualRect(&Find(7, "pressure")->area, &at));
+	CHECK(Hit({ at.left + 5, at.top + 5 }, hit) && hit.id == "pressure");
+	Save(folder + "\\adapter_stack.bmp");
+	move("rvr", at.left - 30, at.top + 30);
+	CHECK(apart() && Find(7, "rvr")->moveable && face("rvr") == rvr && saved("ExeterWindY") != windY && !saved("ExeterRvrY").empty());
+	g_Screen->OnMoveScreenObject(7, NULL, {}, {}, false);
+	g_Screen->OnMoveScreenObject(7, "other", {}, {}, false);
+	Cell(ENG);
+	Cell(4);
+	Cell(5);
+	Cell(MAIN);
+	CHECK(saved("ExeterPressure") == "0" && saved("ExeterRvr") == "0" && Find(7, "rvr") == nullptr && Find(7, "pressure") == nullptr && Find(7, "wind")->moveable);
+	moveWind(900, 100);
+	CHECK(face() == first && saved("ExeterWind") == "1" && !saved("ExeterWindX").empty());
+	g_World.log.clear();
+
+	// The RNP fixes are those of the runway in use at Exeter, not at Bournemouth, and for landing.
+	const GeoPoint west = { 50.673767, -3.795261 }, east = { 50.708683, -3.059942 };		// EBOBA and BATSU
+	CHECK(g_Screen->OnCompileCommand(".rds map 4") && g_Screen->OnCompileCommand(".rds range 40"));
+	Cell(PAGE_SELECT);
+	Cell(2);
+	Cell(8);
+	Wait(300);
+	CHECK(FixAt(east) && !FixAt(west) && FixAt(east, true) && !FixAt(west, true));
+	Save(folder + "\\adapter_rnp_26.bmp");
+	std::swap(g_World.runways[1].arrivals[0], g_World.runways[1].arrivals[1]);
+	g_World.plugin->OnAirportRunwayActivityChanged();
+	Wait(1300);
+	CHECK(FixAt(west) && !FixAt(east) && FixAt(west, true) && !FixAt(east, true));
+	// The inset keeps to its own map, and the main map to what is chosen for it.
+	Cell(14);
+	Cell(1);
+	CHECK(saved("ExeterInsetMap") == "1" && FixAt(west) && !FixAt(west, true) && !FixAt(east, true));
+	Save(folder + "\\adapter_inset_map.bmp");
+	Cell(MAIN);
+	Cell(MAPS);
+	Cell(13);
+	Cell(3);
+	CHECK(saved("ExeterRnp") == "3" && FixAt(west) && FixAt(east) && !FixAt(west, true));
+	Cell(4);
+	CHECK(saved("ExeterRnp") == "4" && !FixAt(west) && !FixAt(east));
+	Cell(0);
+	// Without its dialog, another sector file is noticed all the same.
+	g_World.runways[1].arrivals[0] = false;
+	Wait(6500);
+	CHECK(!FixAt(west) && !FixAt(east));
+	g_World.runways[1].arrivals[1] = true;
+	g_World.plugin->OnAirportRunwayActivityChanged();
+	Cell(2);
+	CHECK(FixAt(east) && !FixAt(west) && saved("ExeterRnp") == "2");
+	Cell(15);
+
+	// Dartmoor is filled where it is active, and what is active is saved.
+	const DWORD active = 158 << 16 | 38 << 8 | 98, background = 6 << 16 | 10 << 8 | 128;
+	const GeoPoint dartmoor[] = { { 50.672, -3.995 }, { 50.632, -4.062 }, { 50.597, -4.020 } };
+	CHECK(ColorAt(dartmoor[0]) == active && ColorAt(dartmoor[1]) == active && ColorAt(dartmoor[2]) == active);
+	Cell(MAPS);
+	Cell(12);
+	Cell(1);
+	CHECK(ColorAt(dartmoor[0]) == active && ColorAt(dartmoor[1]) == background && ColorAt(dartmoor[2]) == active && saved("ExeterDangerAreas") == "5");
+	Save(folder + "\\adapter_danger.bmp");
+	Cell(MAIN);
+
+	// The messages: the box is there only with one in it, and one that was acknowledged comes back
+	// when it happens again.
+	const DWORD yellow = 255 << 16 | 208 << 8 | 96, pink = 255 << 16 | 160 << 8 | 205;
+	const auto message = [&](DWORD color) { Draw(); return Count(Panel().message, color); };
+	CHECK(message(yellow) == 0 && message(pink) == 0);
+	g_World.connected = false;
+	CHECK(message(yellow) > 50 && message(pink) > 500);
+	Cell(ALARM_ACK);
+	CHECK(message(yellow) == 0 && message(pink) == 0);
+	g_World.connected = true;
+	CHECK(message(yellow) == 0);
+	g_World.connected = false;
+	CHECK(message(yellow) > 50);
+	g_World.connected = true;
+
+	// The prompt is about the buttons while the mouse is over them, and about aircraft elsewhere.
+	const auto promptAt = [&](POINT point)
+	{
+		g_Mouse = true;
+		g_MouseAt = point;
+		Wait(300);
+		Draw();
+		std::vector<DWORD> pixels;
+		const RECT area = Panel().prompt;
+		for (LONG y = area.top; y < area.bottom; ++y)
+			for (LONG x = area.left; x < area.right; ++x)
+				pixels.push_back(PixelAt(x, y));
+		return pixels;
+	};
+	const POINT middle = { 1100, 640 };
+	const std::vector<DWORD> target = promptAt(middle), function = promptAt(MiddleOf(Panel().cells[5]));
+	Save(folder + "\\adapter_function.bmp");
+	const DWORD value = 40 << 16 | 224 << 8 | 224;
+	CHECK(function != target && promptAt(MiddleOf(Panel().flags[1])) == function && promptAt(MiddleOf(Panel().message)) == target);
+	CHECK(promptAt(middle) == target && Count(Panel().status, value) > 50);
+	promptAt(MiddleOf(Panel().cells[0]));
+	CHECK(Count(Panel().status, value) == 0);
+	// Not through what lies over them.
+	moveWind(Panel().cells[5].left, Panel().cells[5].top);
+	CHECK(promptAt({ Panel().cells[5].left + 30, Panel().cells[5].top + 30 }) == target);
+	moveWind(900, 100);
+	g_Mouse = false;
+	Wait(300);
+
+	// The filter page takes the place of the inset, and a code that is left out takes its aircraft away.
+	const DWORD ordinary = 84 << 16 | 190 << 8 | 240, levels = 255 << 16 | 178 << 8 | 214;
+	const auto drawn = [&](int row, int column, DWORD color) { Draw(); return Count(Panel().FilterCell(row, column), color); };
+	const auto press = [&](int row, int column) { Click(MiddleOf(Panel().FilterCell(row, column))); };
+	Cell(PAGE_SELECT);
+	Cell(12);
+	CHECK(saved("ExeterInset") == "4" && drawn(0, 0, levels) > 10 && drawn(2, 1, ordinary) > 10 && drawn(19, 0, ordinary) > 10 && drawn(12, 2, ordinary) == 0);
+	CHECK(promptAt(MiddleOf(Panel().inset)) == function);
+	g_Mouse = false;
+	Cell(MAIN);
+	CHECK(Find(4, "VIR26C") != nullptr && Find(3, "VIR26C") != nullptr && Find(4, "BEE52F") != nullptr);
+	const RECT jet = Find(3, "VIR26C")->area;
+	press(3, 1);
+	Click(MiddleOf(Panel().keys[3]));
+	Click(MiddleOf(Panel().keys[1]));		// there is no 8
+	Click(MiddleOf(Panel().keys[3]));
+	Click(MiddleOf(Panel().keys[11]));
+	Click(MiddleOf(Panel().keys[5]));
+	Save(folder + "\\adapter_code.bmp");
+	Click(MiddleOf(Panel().accept));
+	press(3, 2);
+	CHECK(saved("ExeterCode02") == "4486" && saved("ExeterCode02Out") == "1" && Find(3, "VIR26C") != nullptr);
+	press(3, 3);
+	Draw();
+	CHECK(saved("ExeterCode02On") == "1" && Find(3, "VIR26C") == nullptr && Find(4, "VIR26C") == nullptr && Find(4, "BEE52F") != nullptr);
+	Click(MiddleOf(jet));
+	CHECK(g_World.asel != "VIR26C");
+	Save(folder + "\\adapter_filters.bmp");
+	// One that is selected elsewhere shows all the same, and so do all with O'RIDE.
+	g_World.asel = "VIR26C";
+	Wait(300);
+	Draw();
+	CHECK(Find(3, "VIR26C") != nullptr);
+	g_World.asel = "GBNVD";
+	Wait(300);
+	Draw();
+	CHECK(Find(3, "VIR26C") == nullptr);
+	Click(MiddleOf(Panel().flags[4]));
+	Draw();
+	CHECK(Find(3, "VIR26C") != nullptr);
+	Click(MiddleOf(Panel().flags[4]));
+	Cell(MAIN);
+	// By command, several at once for a code filter only.
+	CHECK(g_Screen->OnCompileCommand(".rds cf3 04aa out on") && saved("ExeterCode03") == "488" && saved("ExeterCode03Out") == "1" && saved("ExeterCode03On") == "1");
+	Draw();
+	CHECK((Find(3, "EXS4PB") != nullptr) == g_World.aircraft[0].mine && Find(3, "BEE52F") != nullptr);
+	CHECK(g_Screen->OnCompileCommand(".rds cf3 off") && saved("ExeterCode03On") == "0");
+	CHECK(!g_Screen->OnCompileCommand(".rds range 40 60") && !g_Screen->OnCompileCommand(".rds cf11 7000"));
+	Cell(MAIN);
+
+	// An aircraft that leaves while it is selected and has a line.
+	g_World.aircraft.erase(g_World.aircraft.begin() + 2);
+	g_World.asel.clear();
+	Wait(1200);
+	Draw();
+	CHECK(Find(3, "GBNVD") == nullptr);
+
+	// Saved, closed and opened again: the same settings, and EuroScope's own view is left alone.
+	Cell(TRAILS_VECTORS);
+	Cell(5);
+	CHECK(saved("ExeterPrimaryTrail") == "0" && g_World.asr.size() > 15);
+	g_World.stored = 0;
+	Wait(600);
+	CHECK(g_World.stored == 0);
+	Click(MiddleOf(Panel().flags[0]));
+	Click(MiddleOf(Panel().flags[0]));
+	Click(MiddleOf(Panel().flags[4]));
+	CHECK(saved("ExeterOverride") == "1" && g_World.stored <= 3);
+	Click(MiddleOf(Panel().flags[4]));
+	Wait(250);
+	g_Screen->OnAsrContentToBeClosed();
+	g_Screen = nullptr;
+	Wait(300);
+	const double range = Range();
+	g_Screen = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
+	g_Screen->OnAsrContentLoaded(true);
+	Draw();
+	CHECK(FixAt(east) && !FixAt(west) && !FixAt(east, true));
+	CHECK(drawn(3, 1, ordinary) > 10 && drawn(0, 0, levels) > 10 && Find(3, "VIR26C") == nullptr && Find(3, "BEE52F") != nullptr);
+	CHECK(ColorAt(dartmoor[0]) == active && ColorAt(dartmoor[1]) == background);
+	CHECK(Find(7, "wind") != nullptr && std::abs(Find(7, "wind")->area.left - 900) <= 1 && std::abs(Find(7, "wind")->area.top - 100) <= 1);
+	g_World.stored = 0;
+	Wait(700);
+	CHECK(std::fabs(Range() - range) < 1e-9 && g_World.stored == 0);
+	g_World.asr.clear();
+	g_Screen->OnAsrContentToBeSaved();
+	CHECK(g_World.asr["ExeterPrimaryTrail"] == "0");
+	g_World.connected = false;
+	Draw();
+	Save(folder + "\\adapter_offline.bmp");
+
+	// The usual settings again, in the usual place, with today's danger areas and the wind display.
+	CHECK(g_Screen->OnCompileCommand(".rds range 90") && g_Screen->OnCompileCommand(".rds map 2"));
+	Cell(DEFAULT);
+	CHECK(saved("ExeterRange") == "90" && saved("ExeterMap") == "2");
+	Cell(0);
+	CHECK(std::fabs(Range() - 40.0) < 0.15 && Centred(head) && saved("ExeterMap") == "4" && saved("ExeterPrimaryTrail") == "25");
+	CHECK(saved("ExeterDangerAreas") == "5" && saved("ExeterWind") == "1" && Find(7, "wind") != nullptr);
+	CHECK(saved("ExeterCode02On") == "0" && saved("ExeterInset") != "4" && Find(3, "VIR26C") != nullptr);
+
+	// A window with no room, and a second display beside the first.
+	const World before = g_World;
+	g_World.window = { 0, 0, 60, 60 };
+	g_World.chat = 50;
+	Draw();
+	g_World.window = before.window;
+	g_World.chat = before.chat;
+	EuroScopePlugIn::CRadarScreen* const other = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
+	other->OnAsrContentLoaded(false);
+	Wait(300);
+	other->OnAsrContentToBeClosed();
+
+	// Nothing was said while the profile named a sector file that is there.
+	CHECK(g_World.messages.empty());
+	const std::string sector = arguments[2], from = "The maps are from ";
+	const auto said = [&](const char* command)
+	{
+		g_World.messages.clear();
+		CHECK(g_World.plugin->OnCompileCommand(command));
+		Wait(1200);
+		return g_World.messages.size() == 1 ? g_World.messages[0] : std::string();
+	};
+	CHECK(said(".rds reload") == from + sector);
+
+	// The profile names a folder that is gone. The maps then come from the controller pack, where
+	// there is one, and otherwise the user is told how to choose.
+	std::ofstream(profile, std::ios::binary) << "Settings\tsector\tC:\\Users\\nobody\\Documents\\EuroScope\\UK\\Data\\Sector\\UK.sct\r\n";
+	const std::string moved = said(".rds reload");
+	std::printf("%s\n", moved.c_str());
+	CHECK(moved.find("There is no C:\\Users\\nobody") == 0);
+	CHECK(moved.find(from) != std::string::npos || moved.find(".rds sector") != std::string::npos);
+	CHECK(said(".rds sector C:\\nowhere\\at all.sct") == "There is no C:\\nowhere\\at all.sct" && g_World.settings.empty());
+	CHECK(said((".rds sector " + sector).c_str()) == from + sector && g_World.settings["SectorFile"] == sector);
+	CHECK(said(".rds reload") == from + sector);
+	CHECK(said(".rds sector auto") == moved && g_World.settings["SectorFile"].empty());
+	CHECK(!g_World.plugin->OnCompileCommand(".rds sectors") && !g_World.plugin->OnCompileCommand(".rds range 20"));
+
+	// Asked for twice at once, the second is not lost.
+	g_World.messages.clear();
+	CHECK(g_World.plugin->OnCompileCommand(".rds reload") && g_World.plugin->OnCompileCommand((".rds sector " + sector).c_str()));
+	Wait(1500);
+	CHECK(g_World.messages.size() == 1 && g_World.messages[0] == from + sector);
+	CHECK(g_World.plugin->OnCompileCommand(".rds reload"));
+	Draw();
+	g_Screen->OnAsrContentToBeClosed();
+	g_Screen = nullptr;
+
+	// Unloading does not wait long and leaves nothing behind that could still run.
+	const ULONGLONG start = GetTickCount64();
+	exit();
+	CHECK(GetTickCount64() - start < 1000);
+	CHECK(FreeLibrary(module));
+	CHECK(GetModuleHandleA("ESExeter.dll") == NULL);
+	Wait(500);
+	DeleteFileA(profile.c_str());
+	std::printf("%d checks, %d failed\n", g_Checked, g_Failed);
+	return g_Failed == 0 ? 0 : 1;
+}

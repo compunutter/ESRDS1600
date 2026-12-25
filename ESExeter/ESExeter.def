@@ -1,0 +1,5 @@
+LIBRARY ESExeter
+
+EXPORTS
+	EuroScopePlugInInit=?EuroScopePlugInInit@@YAXPAPAVCPlugIn@EuroScopePlugIn@@@Z
+	EuroScopePlugInExit=?EuroScopePlugInExit@@YAXXZ
