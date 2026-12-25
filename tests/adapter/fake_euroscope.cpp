@@ -1008,6 +1008,21 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(FixAt(east) && !FixAt(west) && saved("ExeterRnp") == "2");
 	Cell(15);
 
+	// The base of Berry Head CTA 2, and that of the airway, which is not behind the name of DAWLY.
+	const auto base = [&](const GeoPoint& place, LONG from, LONG to)
+	{
+		Draw();
+		EuroScopePlugIn::CPosition position;
+		position.m_Latitude = place.lat;
+		position.m_Longitude = place.lon;
+		const POINT at = g_Screen->ConvertCoordFromPositionToPixel(position);
+		return Count({ at.x - 20, at.y + from, at.x + 20, at.y + to }, 146 << 16 | 186 << 8 | 244);
+	};
+	const GeoPoint conditional = { 50.960900, -3.118000 }, dawly = { 50.571100, -3.467600 };
+	CHECK(base(conditional, -6, 7) > 20 && base(dawly, -5, 5) < 5 && base(dawly, -40, 41) > 20);
+	CHECK(g_Screen->OnCompileCommand(".rds map 3") && base(conditional, -6, 7) == 0 && base(dawly, -40, 41) == 0);
+	CHECK(g_Screen->OnCompileCommand(".rds map 4") && base(conditional, -6, 7) > 20);
+
 	// Dartmoor is filled where it is active, and what is active is saved.
 	const DWORD active = 158 << 16 | 38 << 8 | 98, background = 6 << 16 | 10 << 8 | 128;
 	const GeoPoint dartmoor[] = { { 50.672, -3.995 }, { 50.632, -4.062 }, { 50.597, -4.020 } };

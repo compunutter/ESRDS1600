@@ -13,7 +13,7 @@ namespace ESExeter
 typedef unsigned long Color;	// as COLORREF
 
 enum class LineStyle { Solid, Dash, Dot };
-enum class Symbol { Fix, FilledFix, Ndb, Field, Town, Strip, Vrp, Mast };
+enum class Symbol { None, Fix, FilledFix, Ndb, Field, Town, Strip, Vrp, Mast };		// without one, the text is in its place
 enum class TextStyle { None, Plain, Bold };
 enum class TextSide { Right, Above, Below, BelowLeft };		// of the symbol
 

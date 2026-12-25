@@ -29,6 +29,20 @@ LineStyle StyleOf(std::string_view name)
 	return name == "DASH" ? LineStyle::Dash : name == "DOT" ? LineStyle::Dot : LineStyle::Solid;
 }
 
+// A * at the beginning or the end of the pattern stands for anything.
+bool Fits(std::string_view pattern, std::string_view name)
+{
+	const bool before = !pattern.empty() && pattern.front() == '*';
+	pattern.remove_prefix(before ? 1 : 0);
+	const bool after = !pattern.empty() && pattern.back() == '*';
+	pattern.remove_suffix(after ? 1 : 0);
+	if (name.size() < pattern.size())
+		return false;
+	if (before && after)
+		return name.find(pattern) != std::string_view::npos;
+	return (before ? name.substr(name.size() - pattern.size()) : after ? name.substr(0, pattern.size()) : name) == pattern;
+}
+
 class Builder
 {
 public:
@@ -44,6 +58,7 @@ private:
 	void AddLine(MapLine line);
 	void AddPath(const std::vector<std::string_view>& fields, const std::string& line);
 	void AddArea(const std::vector<std::string_view>& fields, const std::string& line);
+	void AddTexts(const std::vector<std::string_view>& fields, const std::string& line);
 	void AddMap(const std::vector<std::string_view>& fields);
 	void AddCentreline(const std::string& airport, double length, Color color);
 	bool Locate(const std::string& name, GeoPoint& position);
@@ -207,6 +222,35 @@ void Builder::AddCentreline(const std::string& airport, double length, Color col
 	}
 }
 
+void Builder::AddTexts(const std::vector<std::string_view>& fields, const std::string& line)
+{
+	if (m_Sector == nullptr)
+		return;
+	MapMark mark;
+	mark.color = Named(fields[3], line);
+	const bool whole = fields[2] != "VRP";
+	mark.symbol = whole ? Symbol::None : Symbol::Vrp;
+	mark.style = fields[2] == "BOLD" ? TextStyle::Bold : TextStyle::Plain;
+	bool found = false;
+	for (const auto& group : m_Sector->freeText)
+	{
+		if (!Fits(fields[1], group.first))
+			continue;
+		found = true;
+		for (const auto& text : group.second)
+		{
+			if (DistanceNm(m_Maps.airfield, text.second) >= REACH_NM)
+				continue;
+			mark.position = text.second;
+			const std::size_t first = text.first.find_first_not_of("* ");
+			mark.text = whole ? text.first : first != std::string::npos ? text.first.substr(first, 1) : std::string();
+			m_Maps.layers.back().marks.push_back(mark);
+		}
+	}
+	if (!found)
+		Complain(std::string(fields[1]) + " not in sector");
+}
+
 void Builder::AddMap(const std::vector<std::string_view>& fields)
 {
 	VideoMap map;
@@ -324,28 +368,7 @@ void Builder::Content(const std::vector<std::string_view>& fields, const std::st
 		marks.push_back(std::move(mark));
 	}
 	else if (kind == "TEXTS" && fields.size() == 4)
-	{
-		if (m_Sector == nullptr)
-			return;
-		const Color color = Named(fields[3], line);
-		const auto group = m_Sector->freeText.find(std::string(fields[1]));
-		if (group == m_Sector->freeText.end())
-		{
-			Complain(std::string(fields[1]) + " not in sector");
-			return;
-		}
-		for (const auto& text : group->second)
-		{
-			MapMark mark;
-			mark.symbol = Symbol::Vrp;
-			mark.color = color;
-			mark.position = text.second;
-			const std::size_t first = text.first.find_first_not_of("* ");
-			if (first != std::string::npos)
-				mark.text = text.first.substr(first, 1);
-			marks.push_back(std::move(mark));
-		}
-	}
+		AddTexts(fields, line);
 	else if (kind == "CENTRELINE" && fields.size() == 4)
 		AddCentreline(std::string(fields[1]), ToDouble(fields[2], 10.0), Named(fields[3], line));
 	else

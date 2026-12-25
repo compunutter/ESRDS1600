@@ -55,7 +55,7 @@ What is **a guess**, because no photograph or document shows it:
 
 To have other plugins such as UK Controller Plugin or RDF draw on it, allow them on the display type *Exeter Radar* in the same dialog.
 
-EuroScope's own display settings, such as the list of fixes and airways to show, have no effect on this display. What is on it is chosen with **MAPS** on the panel.
+EuroScope's own display settings, such as the list of fixes, airways and free text to show, have no effect on this display. What is on it is chosen with **MAPS** on the panel, and what is on each map is in the [map file](#changing-the-maps).
 
 The maps come from the sector file that the open profile names, so they follow the AIRAC cycle. When that file has been replaced by a newer one, the newest is used. When the profile names none, or one that has been moved, the newest one of the UK controller pack is used. The chat area then says so. `.rds sector` chooses another file, and `41 Caution - No Sector File` in the message box means that none was found.
 
@@ -203,6 +203,8 @@ RESET puts back these twelve and the places of the weather displays, and nothing
 
 The real display has none of these: callsigns underlined when you are tracking the aircraft, a blinking callsign for a handoff to you, the selected aircraft in yellow, the menu for the selected aircraft, and the time of the METAR on the wind and pressure displays.
 
+Nor are these in the photographs: Berry Head CTA 2 east of the airway, with the area south of it, wherever the airway is shown, and the bases of all airspace within 150 nm of Exeter, on maps 4, 5 and 9. Both are from the sector file, which has the bases as free text. `FL105*` with an asterisk is airspace that is not always active. A base gives way to other names, so it may be a little above or below its place.
+
 Aircraft below 40 knots are left out, as by the moving target filter of a radar. That includes a helicopter in the hover.
 
 ## Why it draws its own screen
@@ -214,6 +216,20 @@ Unlike a screen that is wholly its own, it stays geo-referenced. Zoom, pan, list
 ## Changing the maps
 
 [ESExeter_Maps.txt](ESExeter/ESExeter_Maps.txt) has the colours, layers and maps, and explains itself. It is built into the plugin. A copy beside the DLL is used instead, and `.rds reload` reads it again. Such a copy stays as it is when the plugin is updated, so delete it or make a new one then. A name that is missing from the sector file is reported in the message box.
+
+What EuroScope lists in its display settings can be added by the same name. This line puts an area on every map that has the layer it is in:
+
+```
+LINES:AIRSPACE:Berry Head CTA (Conditional):airway:SOLID:1
+```
+
+and this one free text, here every group with *Airspace Bases* in its name:
+
+```
+TEXTS:*Airspace Bases*:PLAIN:base
+```
+
+The `MAP` lines at the end of the file say which layers each map has. To have a map without the bases, take `bases` out of its line.
 
 The northern boundary is a line of nine points in that file, which are corners of the Cardiff and Bristol CTAs in the sector file of AIRAC 2026/13. The whole of both is on map 9. The long line east of Exeter on map 4 is three points, which are corners of the West and Southern CTAs. Neither follows the AIRAC cycle, so check them when those change. The unit tests compare the eastern one with the sector file.
 

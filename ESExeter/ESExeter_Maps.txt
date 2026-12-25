@@ -21,7 +21,9 @@
 ;   FIX:name:colour:OPEN|FILLED|NDB|FIELD:text      text is BOLD, PLAIN or NONE, on the right. Add :ABOVE,
 ;                                                   :BELOW or :BELOWLEFT to have it there
 ;   MARK:TOWN|STRIP|VRP|MAST:latitude:longitude:text:colour
-;   TEXTS:free text group:VRP:colour                shows the first letter of each
+;   TEXTS:free text group:VRP|PLAIN|BOLD:colour     VRP is a symbol with the first letter of each, the others are
+;                                                   the whole text without a symbol. A * at the beginning or
+;                                                   the end of the group stands for anything
 ;   CENTRELINE:icao:length in nm:colour
 ;   MAP:number:name:layer,layer,...                 the layer rnp is the RNP fixes that were chosen. One of
 ;                                                   their layers under its own name is always shown
@@ -53,6 +55,7 @@ COLOUR:cursor:116:124:222
 COLOUR:coast:28:200:126
 COLOUR:airway:92:150:226
 COLOUR:cta:206:220:236
+COLOUR:base:146:186:244
 COLOUR:danger:226:74:150
 COLOUR:danger_active:158:38:98
 COLOUR:zone:60:206:176
@@ -87,6 +90,14 @@ FIX:EX:approach:NDB:NONE
 
 LAYER:airways
 LINES:AIRSPACE:Berry Head CTA:airway:SOLID:1
+; CTA 2 along the eastern side, and the one south of it over the Channel. The sector file has the two
+; under a name of their own, because they are not always active.
+LINES:AIRSPACE:Berry Head CTA (Conditional):airway:SOLID:1
+
+; The lower limits of all airspace, which are free text in the .ese file. A * after one is for airspace
+; that is not always active. Not on the real map: take the layer out of a map to have it without them.
+LAYER:bases
+TEXTS:*Airspace Bases*:PLAIN:base
 
 ; The real map has only the southern edge of the Cardiff and Bristol CTAs, from the ring in the north
 ; round the corner at EXMOR to a loose end in the north east. These are the corners of the two in
@@ -215,9 +226,9 @@ MARK:MAST:51.235:-2.634::mast
 MAP:1:COAST ONLY:coast,zones,centreline
 MAP:2:STD 20 MILE:coast,zones,centreline,places,smaa,fixes
 MAP:3:STD 40 MILE:coast,zones,centreline,places,airways,danger,fixes
-MAP:4:STD 40 MILE PLUS:coast,zones,centreline,places,airways,airspace,east,danger,smaa,fixes,rnp
-MAP:5:ALL FIXES:coast,zones,centreline,places,airways,airspace,danger,fixes,minorfixes,rnp
+MAP:4:STD 40 MILE PLUS:coast,zones,centreline,places,airways,airspace,east,danger,smaa,bases,fixes,rnp
+MAP:5:ALL FIXES:coast,zones,centreline,places,airways,airspace,danger,bases,fixes,minorfixes,rnp
 MAP:6:RNP 08:coast,zones,centreline,places,smaa,fixes,approach08
 MAP:7:RNP 26:coast,zones,centreline,places,smaa,fixes,approach26
 MAP:8:SMAA:coast,zones,centreline,smaa
-MAP:9:DELEGATED AREAS:coast,zones,centreline,places,airways,airspace,delegated,fixes
+MAP:9:DELEGATED AREAS:coast,zones,centreline,places,airways,airspace,delegated,bases,fixes

@@ -327,7 +327,10 @@ static void TestMaps(const std::string& folder)
 {
 	const std::string path = folder + "\\test.sct";
 	std::ofstream(path, std::ios::binary) << SECTOR;
-	std::ofstream(folder + "\\test.ese", std::ios::binary) << "[FREETEXT]\r\nN050.46.54.000:W002.59.54.000:EGTE VRPs:*Axminster\r\n[RADAR]\r\n";
+	std::ofstream(folder + "\\test.ese", std::ios::binary) << "[FREETEXT]\r\nN050.46.54.000:W002.59.54.000:EGTE VRPs:*Axminster\r\n"
+		"N050.57.39.240:W003.07.04.800:Airspace Bases - Conditional Berryhead CTA:FL105*\r\n"
+		"N050.34.15.960:W003.28.03.360:Airspace Bases:FL65\r\nN051.08.10.320:W003.22.30.720:EGFF Airspace Bases:4500'\r\n"
+		"N057.00.00.000:W003.00.00.000:Airspace Bases:FL195\r\nN050.34.15.960:W003.28.03.360:EGTE SMAA Bases:'22\r\n[RADAR]\r\n";
 	const std::shared_ptr<const SectorData> sector = LoadSector(path);
 	CHECK(sector != nullptr);
 	if (sector == nullptr)
@@ -357,6 +360,27 @@ static void TestMaps(const std::string& folder)
 	CHECK(maps->problems.size() == 3);		// GONE, NONSENSE and the missing layer
 	CHECK(maps->Find(2) != nullptr && maps->Find(2)->layers.size() == 2);
 	CHECK(maps->Find(3) == nullptr);
+
+	// Free text as a whole, by all or a part of the name of its group, and none from far away.
+	const auto texts = [&](const std::string& group, const char* style = "PLAIN")
+	{
+		const std::shared_ptr<const MapSet> made = BuildMapSet("COLOUR:c:1:2:3\nAIRFIELD:EGTE\nLAYER:bases\nTEXTS:" + group + ":" + style + ":c\n", sector.get());
+		std::vector<std::string> all;
+		for (const MapMark& mark : made->layers[0].marks)
+		{
+			CHECK(mark.color == RGB(1, 2, 3) && (mark.symbol == Symbol::None) == (std::string(style) != "VRP"));
+			CHECK((mark.style == TextStyle::Bold) == (std::string(style) == "BOLD"));
+			all.push_back(mark.text);
+		}
+		std::sort(all.begin(), all.end());
+		CHECK(made->problems.size() == (all.empty() ? 1u : 0u));
+		return all;
+	};
+	typedef std::vector<std::string> Texts;
+	CHECK(texts("*Airspace Bases*") == Texts({ "4500'", "FL105*", "FL65" }) && texts("*Airspace Bases*", "BOLD").size() == 3);
+	CHECK(texts("Airspace Bases*") == Texts({ "FL105*", "FL65" }) && texts("*Airspace Bases") == Texts({ "4500'", "FL65" }));
+	CHECK(texts("Airspace Bases") == Texts({ "FL65" }) && texts("EGTE VRPs") == Texts({ "*Axminster" }) && texts("EGTE VRPs", "VRP") == Texts({ "A" }));
+	CHECK(texts("space Bases").empty() && texts("Airspace Bases -").empty() && texts("Nothing*").empty());
 
 	// Without a sector file there is still something to look at, and no list of complaints
 	// about every fix.
@@ -1455,6 +1479,25 @@ int main(int count, char** arguments)
 			CHECK(maps->Find(number)->approaches.size() == 2);
 		for (const MapLayer& layer : maps->layers)
 			CHECK(layer.runway.empty() || layer.marks.size() == 5);
+		// All bases of airspace nearby, on the three maps with most airspace. Berry Head CTA 2 is with the airway.
+		const auto layer = [&](const char* name) { return std::find_if(maps->layers.begin(), maps->layers.end(), [&](const MapLayer& one) { return one.name == name; }); };
+		const auto isOn = [&](const VideoMap& map, const char* name)
+		{
+			return std::find(map.layers.begin(), map.layers.end(), static_cast<std::size_t>(layer(name) - maps->layers.begin())) != map.layers.end();
+		};
+		std::size_t bases = 0;
+		for (const auto& group : sector->freeText)
+			if (group.first.find("Airspace Bases") != std::string::npos)
+				bases += std::count_if(group.second.begin(), group.second.end(), [&](const auto& text) { return DistanceNm(maps->airfield, text.second) < 150.0; });
+		CHECK(layer("bases") != maps->layers.end() && bases > 100 && layer("bases")->marks.size() == bases);
+		CHECK(std::count_if(layer("bases")->marks.begin(), layer("bases")->marks.end(), [](const MapMark& mark) { return mark.text == "FL105*"; }) == 2);
+		for (const VideoMap& map : maps->maps)
+			CHECK(isOn(map, "bases") == (map.number == 4 || map.number == 5 || map.number == 9));
+		const std::vector<MapLine>& airway = layer("airways")->lines;
+		CHECK(std::any_of(airway.begin(), airway.end(), [](const MapLine& line)
+		{
+			return Near(line.northEast.lat, 51.25139, 1e-4) && Near(line.northEast.lon, -2.89306, 1e-4) && Near(line.southWest.lon, -3.30611, 1e-4);
+		}));
 		// The airspace east of Exeter is only on map 4. The long line does not follow the AIRAC cycle, so
 		// its corners have to be compared: it is an edge of the West CTA, then one of the Southern CTA.
 		const auto east = std::find_if(maps->layers.begin(), maps->layers.end(), [](const MapLayer& layer) { return layer.name == "east"; });

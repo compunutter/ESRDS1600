@@ -435,13 +435,30 @@ void Painter::DrawStatic(HDC context, const Frame& frame, const Scope& scope)
 			const Pen pen(context, line.color, line.width, line.style);
 			Polyline(context, points.data(), static_cast<int>(points.size()));
 		}
-	for (std::size_t index : layers)
-		for (const MapMark& mark : maps.layers[index].marks)
-		{
-			const POINT at = Whole(scope.view.ToScreen(mark.position));
-			if (PtInRect(&scope.area, at))
-				DrawMark(context, scope.view, mark);
-		}
+	// A text without a symbol gives way to the other names, up or down.
+	std::vector<RECT> taken;
+	for (bool symbols : { true, false })
+		for (std::size_t index : layers)
+			for (const MapMark& mark : maps.layers[index].marks)
+			{
+				POINT at = Whole(scope.view.ToScreen(mark.position));
+				if ((mark.symbol != Symbol::None) != symbols || !PtInRect(&scope.area, at))
+					continue;
+				RECT area = AreaOf(context, at, mark);
+				for (int step : { 0, 1, -1, 2, -2, 3, -3 })
+				{
+					RECT moved = area, common;
+					OffsetRect(&moved, 0, step * m_NameSize);
+					if (symbols || std::none_of(taken.begin(), taken.end(), [&](const RECT& other) { return IntersectRect(&common, &moved, &other) != 0; }))
+					{
+						at.y += step * m_NameSize;
+						area = moved;
+						break;
+					}
+				}
+				taken.push_back(area);
+				DrawMark(context, at, mark);
+			}
 	if (!scope.inset)
 		DrawCompass(context, frame, scope);
 }
@@ -522,9 +539,30 @@ void Painter::DrawCompass(HDC context, const Frame& frame, const Scope& scope)
 	}
 }
 
-void Painter::DrawMark(HDC context, const View& view, const MapMark& mark)
+// Of a mark with its text.
+RECT Painter::AreaOf(HDC context, POINT at, const MapMark& mark) const
 {
-	const POINT at = Whole(view.ToScreen(mark.position));
+	const long unit = std::max(3, m_NameSize * 5 / 12), height = m_NameSize * 9 / 8;
+	const Selected font(context, m_Fonts[mark.style == TextStyle::Bold ? NameBoldFont : NameFont]);
+	const long width = mark.style == TextStyle::None || mark.text.empty() ? 0 : Measure(context, mark.text).cx;
+	long left = at.x - width / 2, top = at.y - height / 2;
+	if (mark.symbol == Symbol::None)
+		return { left, top, left + width, top + height };
+	switch (mark.side)
+	{
+	case TextSide::Right: left = at.x + unit + 3; break;
+	case TextSide::Above: top = at.y - unit - height; break;
+	case TextSide::Below: top = at.y + unit; break;
+	case TextSide::BelowLeft: left = at.x + unit - width; top = at.y + unit; break;
+	}
+	const RECT symbol = { at.x - unit, at.y - unit, at.x + unit + 1, at.y + unit + 1 }, text = { left, top, left + width, top + height };
+	RECT all;
+	UnionRect(&all, &symbol, &text);
+	return all;
+}
+
+void Painter::DrawMark(HDC context, POINT at, const MapMark& mark)
+{
 	const long unit = std::max(3, m_NameSize * 5 / 12);		// half the size of a symbol
 	const Pen pen(context, mark.color);
 	const Selected hollow(context, GetStockObject(NULL_BRUSH));
@@ -532,6 +570,7 @@ void Painter::DrawMark(HDC context, const View& view, const MapMark& mark)
 
 	switch (mark.symbol)
 	{
+	case Symbol::None: break;
 	case Symbol::Fix:
 	case Symbol::FilledFix:
 	{
@@ -592,6 +631,8 @@ void Painter::DrawMark(HDC context, const View& view, const MapMark& mark)
 	if (mark.style == TextStyle::None || mark.text.empty())
 		return;
 	const Selected font(context, m_Fonts[mark.style == TextStyle::Bold ? NameBoldFont : NameFont]);
+	if (mark.symbol == Symbol::None)
+		return Write(context, at.x, at.y - m_NameSize * 9 / 16, mark.text, mark.color, TA_CENTER | TA_TOP);
 	switch (mark.side)
 	{
 	case TextSide::Right: Write(context, at.x + clear, at.y - m_NameSize * 9 / 16, mark.text, mark.color); break;

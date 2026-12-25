@@ -112,7 +112,8 @@ private:
 	void DrawStatic(HDC context, const Frame& frame, const Scope& scope);
 	void DrawRings(HDC context, const Frame& frame, const Scope& scope);
 	void DrawCompass(HDC context, const Frame& frame, const Scope& scope);
-	void DrawMark(HDC context, const View& view, const MapMark& mark);
+	void DrawMark(HDC context, POINT at, const MapMark& mark);
+	RECT AreaOf(HDC context, POINT at, const MapMark& mark) const;
 	void DrawBearings(HDC context, const Frame& frame, const Scope& scope);
 	void DrawBearingLine(HDC context, const Frame& frame, const Scope& scope, const GeoPoint& from, const GeoPoint& to);
 	void DrawClutter(HDC context, const Frame& frame, const Scope& scope);
