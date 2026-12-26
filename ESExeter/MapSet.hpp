@@ -4,6 +4,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,20 @@ namespace ESExeter
 {
 
 typedef unsigned long Color;	// as COLORREF
+
+// Nothing further than this from the airfield can matter to it.
+const double MAP_REACH_NM = 150.0;
+
+// In a map, it stands for the layers of all runways.
+const char* const RNP_LAYERS = "rnp";
+
+// Something that a map can show or leave out by itself, such as a fix or the whole of a CTA.
+struct MapItem
+{
+	std::string key;				// as "FIX:EXMOR"
+	std::string label;				// for the user
+	std::string line;				// of the map file, that shows this and nothing else
+};
 
 enum class LineStyle { Solid, Dash, Dot };
 enum class Symbol { None, Fix, FilledFix, Ndb, Field, Town, Strip, Vrp, Mast };		// without one, the text is in its place
@@ -24,6 +39,7 @@ struct MapLine
 	int width = 1;
 	std::vector<GeoPoint> points;
 	GeoPoint southWest, northEast;
+	std::size_t item = 0;			// its place in MapSet::items
 };
 
 struct MapMark
@@ -34,6 +50,7 @@ struct MapMark
 	std::string text;
 	TextStyle style = TextStyle::Plain;
 	TextSide side = TextSide::Right;
+	std::size_t item = 0;
 };
 
 // Filled while it is active.
@@ -43,15 +60,34 @@ struct MapArea
 	Color color = 0;
 	std::vector<GeoPoint> corners;
 	std::size_t number = 0;			// its place in MapSet::areas
+	std::size_t item = 0;
 };
 
 struct MapLayer
 {
-	std::string name;
+	std::string name;				// empty for what only one map has
+	std::string title;				// for the user
 	std::string runway;				// whose approach it shows, or empty
 	std::vector<MapLine> lines;
 	std::vector<MapMark> marks;
 	std::vector<MapArea> areas;
+	std::vector<std::size_t> items;	// that are in it, each of them once
+};
+
+// What the map file says of one map. The map editor changes these.
+struct MapPlan
+{
+	int number = 0;
+	std::string name;
+	std::vector<std::string> layers;
+	std::vector<std::string> with;		// lines of the map file for this map alone
+	std::vector<std::string> without;	// keys of what it leaves out, whatever has it
+
+	bool operator==(const MapPlan& other) const
+	{
+		return number == other.number && name == other.name && layers == other.layers && with == other.with && without == other.without;
+	}
+	bool operator!=(const MapPlan& other) const { return !(*this == other); }
 };
 
 struct VideoMap
@@ -60,14 +96,19 @@ struct VideoMap
 	std::string name;
 	std::vector<std::size_t> layers;
 	std::vector<std::size_t> approaches;		// layers of which only those asked for are shown
+	std::vector<std::vector<std::size_t>> with;	// the items that each line of its plan gave
+	std::set<std::size_t> without;				// items
 };
 
 // Everything on the display that does not move, made from the map file and the sector file.
 struct MapSet
 {
 	std::map<std::string, Color> colors;
+	std::vector<MapItem> items;
 	std::vector<MapLayer> layers;
 	std::vector<VideoMap> maps;
+	std::vector<MapPlan> plans;			// what the maps were made from, one for each
+	int serial = 0;						// no two have the same
 	std::vector<Runway> runways;
 	std::vector<std::string> approaches;		// the runways that have a layer
 	std::vector<std::string> areas;				// names of the areas that can be active
@@ -83,7 +124,21 @@ struct MapSet
 	const VideoMap* Find(int number) const;
 };
 
-// Without a sector file only the marks that carry their own position are there.
+// The maps in the text of a map file. One that is there twice is as the last says.
+std::vector<MapPlan> ReadPlans(const std::string& definitions);
+
+// Without a sector file only the marks that carry their own position are there. The maps are those
+// of the plans, or of the definitions themselves.
+std::shared_ptr<const MapSet> BuildMapSet(const std::string& definitions, const std::vector<MapPlan>& plans, const SectorData* sector);
 std::shared_ptr<const MapSet> BuildMapSet(const std::string& definitions, const SectorData* sector);
+
+// Whether any of what is between two corners is near enough to the airfield.
+bool IsInReach(const GeoPoint& airfield, const GeoPoint& southWest, const GeoPoint& northEast);
+
+// The key of a free text. The same text is often in a group more than once, so it has the place.
+std::string TextKey(const std::string& group, const std::string& text, const GeoPoint& place);
+
+// A text with its distance and bearing from the radar, as the display shows them for the cursor.
+std::string WithPlace(const MapSet& maps, const std::string& text, const GeoPoint& place);
 
 } // namespace ESExeter

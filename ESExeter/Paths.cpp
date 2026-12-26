@@ -44,6 +44,23 @@ bool ReadWholeFile(const std::string& path, std::string& text)
 	return ok;
 }
 
+bool WriteWholeFile(const std::string& path, const std::string& text)
+{
+	if (text.empty())
+		return DeleteFileA(path.c_str()) != FALSE || !FileExists(path);
+	const std::string beside = path + ".new";
+	const HANDLE file = CreateFileA(beside.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return false;
+	DWORD written = 0;
+	const bool ok = WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, NULL) != FALSE && written == text.size();
+	CloseHandle(file);
+	if (ok && MoveFileExA(beside.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+		return true;
+	DeleteFileA(beside.c_str());
+	return false;
+}
+
 unsigned long long FileStamp(const std::string& path)
 {
 	WIN32_FILE_ATTRIBUTE_DATA info;

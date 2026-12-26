@@ -31,6 +31,8 @@ struct Runway
 	GeoPoint threshold[2];
 };
 
+enum PointKind { AirportPoint, VorPoint, NdbPoint, FixPoint, POINT_KINDS };
+
 // The parts of a sector file that the video maps are made from.
 struct SectorData
 {
@@ -39,6 +41,7 @@ struct SectorData
 
 	// Airports, VORs, NDBs and fixes. The first of a name counts.
 	std::unordered_map<std::string, GeoPoint> points;
+	std::vector<std::string> names[POINT_KINDS];
 
 	std::unordered_map<std::string, std::vector<Runway>> runways;	// by airport
 

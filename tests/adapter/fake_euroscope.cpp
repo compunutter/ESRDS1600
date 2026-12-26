@@ -1,8 +1,9 @@
 #include <algorithm>
 // A stand-in for EuroScope that the finished plugin is run in: just enough of its interface to
 // open a display, move the aircraft, click and save.
-//   run <ESExeter.dll> <sector file> <folder for pictures>
+//   run <ESExeter.dll> <sector file> <folder for pictures> [display|maps]
 #include <windows.h>
+#include <commctrl.h>
 
 #include "EuroScopePlugIn.h"		// a copy that exports instead of imports, made by build.ps1
 
@@ -281,6 +282,8 @@ void Draw()
 		g_Screen->OnRefresh(g_Context, phase);
 }
 
+int g_Keys = 0;
+
 // Lets time pass as EuroScope does, with its timers and a new picture when one was asked for.
 void Wait(int milliseconds)
 {
@@ -289,7 +292,11 @@ void Wait(int milliseconds)
 	{
 		MSG message;
 		while (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE))
+		{
+			// EuroScope would take a key for itself.
+			g_Keys += message.message >= WM_KEYFIRST && message.message <= WM_KEYLAST ? 1 : 0;
 			DispatchMessageA(&message);
+		}
 		if (g_World.refresh && g_Screen != nullptr)
 			Draw();
 		Sleep(5);
@@ -307,6 +314,31 @@ void Save(const std::string& path)
 	std::ofstream output(path, std::ios::binary);
 	output.write(reinterpret_cast<const char*>(&file), sizeof file).write(reinterpret_cast<const char*>(&info), sizeof info);
 	output.write(static_cast<const char*>(g_Bits), g_World.window.right * g_World.window.bottom * 4);
+}
+
+// A window that is not on the screen.
+void SaveWindow(HWND window, const std::string& path)
+{
+	RECT place;
+	GetWindowRect(window, &place);
+	const int width = place.right - place.left, height = place.bottom - place.top;
+	BITMAPFILEHEADER file = {};
+	BITMAPINFOHEADER info = { sizeof info, width, -height, 1, 32 };
+	void* bits = nullptr;
+	const HDC context = CreateCompatibleDC(NULL);
+	const HBITMAP bitmap = CreateDIBSection(context, reinterpret_cast<BITMAPINFO*>(&info), DIB_RGB_COLORS, &bits, NULL, 0);
+	const HGDIOBJ before = SelectObject(context, bitmap);
+	SendMessageA(window, WM_PRINT, reinterpret_cast<WPARAM>(context), PRF_CLIENT | PRF_NONCLIENT | PRF_ERASEBKGND | PRF_CHILDREN);
+	GdiFlush();
+	file.bfType = 0x4D42;
+	file.bfOffBits = sizeof file + sizeof info;
+	file.bfSize = file.bfOffBits + width * height * 4;
+	std::ofstream output(path, std::ios::binary);
+	output.write(reinterpret_cast<const char*>(&file), sizeof file).write(reinterpret_cast<const char*>(&info), sizeof info);
+	output.write(static_cast<const char*>(bits), width * height * 4);
+	SelectObject(context, before);
+	DeleteObject(bitmap);
+	DeleteDC(context);
 }
 
 ESExeter::Settings g_Looks;		// as the display should have them
@@ -450,6 +482,113 @@ const Object* Find(int type, const char* id)
 	return nullptr;
 }
 
+// ---- the map editor, which is a window of its own ----
+
+HWND Editor()
+{
+	HWND found = NULL;
+	EnumThreadWindows(GetCurrentThreadId(), [](HWND window, LPARAM result) -> BOOL
+	{
+		char name[64] = "";
+		GetClassNameA(window, name, sizeof name);
+		if (std::strcmp(name, "ESExeterMapEditor") == 0)
+			*reinterpret_cast<HWND*>(result) = window;
+		return TRUE;
+	}, reinterpret_cast<LPARAM>(&found));
+	return found;
+}
+
+// In the order in which the window makes them.
+enum { MAP_TEXT = 100, MAP_LIST, NEW_BUTTON, COPY_BUTTON, NAME_TEXT, NAME_FIELD, REMOVE_BUTTON, FIND_TEXT, FIND_FIELD, TICK_TREE, NOTE_TEXT, UNDO_BUTTON, CLOSE_BUTTON };
+
+HWND Part(int id) { return GetDlgItem(Editor(), id); }
+
+std::string TextOf(HWND window)
+{
+	char text[512] = "";
+	GetWindowTextA(window, text, sizeof text);
+	return text;
+}
+
+void Push(int id)
+{
+	SendMessageA(Part(id), BM_CLICK, 0, 0);
+	Wait(30);
+}
+
+void Key(HWND window, WPARAM key)
+{
+	PostMessageA(window, WM_KEYDOWN, key, 1);
+	PostMessageA(window, WM_KEYUP, key, 0xC0000001);
+	Wait(30);
+}
+
+void Type(HWND window, const char* text)
+{
+	for (; *text != '\0'; ++text)
+		PostMessageA(window, WM_CHAR, static_cast<unsigned char>(*text), 1);
+	Wait(30);
+}
+
+void Look(const char* words)
+{
+	SetWindowTextA(Part(FIND_FIELD), words);
+	Wait(350);
+}
+
+std::string LabelOf(HTREEITEM item)
+{
+	char text[256] = "";
+	TVITEMA found = {};
+	found.mask = TVIF_TEXT;
+	found.hItem = item;
+	found.pszText = text;
+	found.cchTextMax = sizeof text;
+	SendMessageA(Part(TICK_TREE), TVM_GETITEMA, 0, reinterpret_cast<LPARAM>(&found));
+	return text;
+}
+
+// The first of this name from top to bottom. Groups are opened to look into them, and closed again.
+HTREEITEM Item(const std::string& name, HTREEITEM from = NULL)
+{
+	const HWND tree = Part(TICK_TREE);
+	for (HTREEITEM item = from == NULL ? TreeView_GetRoot(tree) : TreeView_GetChild(tree, from); item != NULL; item = TreeView_GetNextSibling(tree, item))
+	{
+		// A group has the number of things that are in it behind its name.
+		const std::string label = LabelOf(item);
+		if (label == name || label.compare(0, name.size() + 3, name + "  (") == 0)
+			return item;
+		const bool open = (TreeView_GetItemState(tree, item, TVIS_EXPANDED) & TVIS_EXPANDED) != 0;
+		if (!open)
+			TreeView_Expand(tree, item, TVE_EXPAND);
+		const HTREEITEM inside = Item(name, item);
+		if (!open)
+			TreeView_Expand(tree, item, TVE_COLLAPSE);
+		if (inside != NULL)
+			return inside;
+	}
+	return NULL;
+}
+
+// 0 is without a tick, 1 with a part of what is in it, 2 with a tick.
+int TickOf(const std::string& name)
+{
+	const HTREEITEM item = Item(name);
+	return item == NULL ? -1 : static_cast<int>((TreeView_GetItemState(Part(TICK_TREE), item, TVIS_STATEIMAGEMASK) >> 12) - 1);
+}
+
+void Tick(const std::string& name)
+{
+	const HWND tree = Part(TICK_TREE);
+	const HTREEITEM item = Item(name);
+	CHECK(item != NULL);
+	TreeView_SelectItem(tree, item);
+	Key(tree, VK_SPACE);
+}
+
+DWORD g_MessageAt = 0;
+DWORD WINAPI MessagePosition() { return g_MessageAt; }
+
 // The settings window, from where the plugin has put its title.
 ESExeter::SettingsWindow::Place Window()
 {
@@ -533,74 +672,24 @@ void Add(const char* callsign, const char* squawk, double bearing, double distan
 
 } // namespace
 
-extern "C" __declspec(dllexport) int Run(int count, char** arguments)
+// What EuroScope has of a setting, once the plugin has had time to say so.
+std::string saved(const char* name)
 {
-	if (count < 4)
-		return std::puts("run <ESExeter.dll> <sector file> <folder for pictures>"), 2;
-	const std::string folder = arguments[3];
+	Wait(250);
+	return g_World.asr[name];
+}
 
-	// A profile that names the sector file, for the plugin to find.
-	const std::string profile = folder + "\\adapter_test.prf";
-	std::ofstream(profile, std::ios::binary) << "Settings\tsector\t" << arguments[2] << "\r\n";
-	SetEnvironmentVariableA("ESEXETER_PROFILE", profile.c_str());
+// What is in the file of the map editor.
+std::string Written(const std::string& mine)
+{
+	std::ifstream input(mine, std::ios::binary);
+	return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+}
 
-	const HDC screen = GetDC(NULL);
-	BITMAPINFO info = {};
-	info.bmiHeader = { sizeof info.bmiHeader, g_World.window.right, -g_World.window.bottom, 1, 32 };
-	g_Context = CreateCompatibleDC(screen);
-	SelectObject(g_Context, CreateDIBSection(g_Context, &info, DIB_RGB_COLORS, &g_Bits, NULL, 0));
-	ReleaseDC(NULL, screen);
+bool Has(const std::string& mine, const char* line) { return Written(mine).find(line) != std::string::npos; }
 
-	Add("EXS4PB", "0402", 78, 9, 256, 210, 3600, -900, true);
-	Add("BEE52F", "0411", 180, 14, 10, 250, 6500, -1400, true);
-	Add("GBNVD", "7000", 300, 16, 140, 95, 1900, 0, false);
-	Add("VIR26C", "4446", 311, 30, 75, 441, 31500, 1200, true);
-	Add("PARKED", "0403", 0, 0.1, 0, 0, 100, 0, true);
-	Add("FARAWAY", "2000", 20, 330, 0, 400, 30000, 0, true);
-	Add("GLIDER", "", 330, 12, 90, 60, 3000, 0, false);
-	g_World.aircraft[1].state = EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED;
-
-	const HMODULE module = LoadLibraryA(arguments[1]);
-	CHECK(module != NULL);
-	if (module == NULL)
-		return std::printf("Error %lu\n", GetLastError()), 1;
-	CHECK(Replace(module, "GetCursorPos", reinterpret_cast<void*>(&MousePosition)) && Replace(module, "WindowFromPoint", reinterpret_cast<void*>(&MouseWindow)));
-	g_MouseWindow = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, g_World.window.right, g_World.window.bottom, NULL, NULL, NULL, NULL);
-	typedef void (*Init)(EuroScopePlugIn::CPlugIn**);
-	const Init init = reinterpret_cast<Init>(GetProcAddress(module, "EuroScopePlugInInit"));
-	const auto exit = reinterpret_cast<void (*)()>(GetProcAddress(module, "EuroScopePlugInExit"));
-	CHECK(init != NULL && exit != NULL);
-	init(&g_World.plugin);
-	CHECK(g_World.plugin != nullptr);
-	CHECK(g_World.displayName == "Exeter Radar" && !g_World.displayFlags[0] && g_World.displayFlags[1] && g_World.displayFlags[2] && g_World.displayFlags[3]);
-	CHECK(g_World.plugin->OnRadarScreenCreated("Something else", true, true, true, true) == NULL);
-
-	// A new display comes up on Exeter at 40 miles, whatever EuroScope showed.
-	const GeoPoint head = { 50.730280, -3.417222 };
-	g_Screen = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
-	CHECK(g_Screen != nullptr);
-	g_Screen->OnAsrContentLoaded(false);
-	const int toolbar = g_World.toolbar;
-	const double scale = g_World.scale;
-	g_World.toolbar = 0;
-	Draw();
-	Wait(500);
-	CHECK(g_World.objects.empty() && g_World.scale == scale);
-	g_World.toolbar = toolbar;
-	Draw();
-	Wait(1000);
-	CHECK(std::fabs(Range() - 40.0) < 0.15);
-	CHECK(Centred(head));
-	g_World.plugin->OnNewMetarReceived("EGHH", "EGHH 241020Z 25012KT 9999 09/05 Q0999");
-	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
-	Draw();
-	Save(folder + "\\adapter_new.bmp");
-
-	// What can be clicked: the panel and the moving aircraft in reach, not the whole map.
-	CHECK(Find(1, "panel") != nullptr && Find(2, "map") == nullptr);
-	CHECK(Find(3, "EXS4PB") != nullptr && Find(4, "EXS4PB") != nullptr && Find(4, "EXS4PB")->moveable);
-	CHECK(Find(3, "PARKED") == nullptr && Find(3, "FARAWAY") == nullptr && Find(3, "GLIDER") == nullptr);
-
+void TestDisplay(const std::string& folder, const GeoPoint& head)
+{
 	// Range from the menu, and by EuroScope's own zoom.
 	Cell(RANGE_UP);
 	CHECK(std::fabs(Range() - 50.0) < 0.2 && Centred(head));
@@ -688,7 +777,6 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	const double shown = Range();
 	int percent = 100;
 	// As EuroScope 3.2 does, without telling the plugin that it is going to save.
-	const auto saved = [&](const char* name) { Wait(250); return g_World.asr[name]; };
 	Click(MiddleOf(Window().rows[3].more));
 	CHECK(saved("ExeterLabelText") == "110");
 	Click(MiddleOf(Window().rows[3].more), EuroScopePlugIn::BUTTON_RIGHT);
@@ -1246,6 +1334,255 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	other->OnAsrContentLoaded(false);
 	Wait(300);
 	other->OnAsrContentToBeClosed();
+}
+
+void TestEditor(HMODULE module, const std::string& folder, const std::string& mine)
+{
+	// The map editor, from its button. Its owner is not shown here, and so it is not either.
+	const auto picture = [&]
+	{
+		Draw();
+		GdiFlush();
+		// The map alone, as the clock in the panel goes on.
+		std::vector<DWORD> pixels;
+		const RECT map = Panel().map;
+		for (int y = map.top; y < map.bottom; ++y)
+		{
+			const DWORD* const row = static_cast<const DWORD*>(g_Bits) + y * g_World.window.right;
+			pixels.insert(pixels.end(), row + Panel().panel.right, row + map.right);
+		}
+		return pixels;
+	};
+	// A handoff blinks, which would make two pictures of the same map different.
+	g_World.aircraft[1].state = EuroScopePlugIn::FLIGHT_PLAN_STATE_NON_CONCERNED;
+	Wait(1200);
+	SetFocus(g_MouseWindow);
+	Cell(MAPS);
+	CHECK(Editor() == NULL && Written(mine).empty());
+	Cell(11);
+	CHECK(Editor() != NULL && !IsWindowVisible(Editor()) && GetWindow(Editor(), GW_OWNER) == g_MouseWindow);
+	CHECK(TextOf(Part(MAP_LIST)) == "4   STD 40 MILE PLUS" && TextOf(Part(NAME_FIELD)) == "STD 40 MILE PLUS");
+	CHECK(TextOf(Part(REMOVE_BUTTON)) == "&Restore original" && !IsWindowEnabled(Part(REMOVE_BUTTON)) && !IsWindowEnabled(Part(UNDO_BUTTON)));
+	CHECK(TreeView_GetCount(Part(TICK_TREE)) == 28 && TickOf("Exeter layers") == 1 && TickOf("Coastline") == 2 && TickOf("Delegated areas") == 0);
+	CHECK((TreeView_GetItemState(Part(TICK_TREE), Item("Exeter layers"), TVIS_EXPANDED) & TVIS_EXPANDED) != 0);
+	SaveWindow(Editor(), folder + "\\editor_layers.bmp");
+
+	// A key that is meant for it does not get to EuroScope. What is ticked is on the radar at once.
+	const std::vector<DWORD> usual = picture();
+	CHECK(picture() == usual);
+	g_Keys = 0;
+	Tick("Coastline");
+	CHECK(g_Keys == 0 && TickOf("Coastline") == 0 && picture() != usual);
+	CHECK(Has(mine, "\r\nMAP:4:STD 40 MILE PLUS:zones,centreline,") && !Has(mine, "MAP:3:") && TextOf(Part(MAP_LIST)) == "4   STD 40 MILE PLUS   (changed)");
+	Save(folder + "\\adapter_no_coast.bmp");
+	Push(UNDO_BUTTON);
+	CHECK(TickOf("Coastline") == 2 && picture() == usual && Written(mine).empty() && GetFileAttributesA(mine.c_str()) == INVALID_FILE_ATTRIBUTES);
+	CHECK(!IsWindowEnabled(Part(UNDO_BUTTON)));
+
+	// Searching, and one thing out of a layer. The same fix is in the list of the sector file.
+	Look("exmor");
+	CHECK(TickOf("EXMOR") == 2 && TickOf("Main fixes") == 2 && Item("Coastline") == NULL && TreeView_GetCount(Part(TICK_TREE)) < 20);
+	SaveWindow(Editor(), folder + "\\editor_search.bmp");
+	Tick("EXMOR");
+	CHECK(TickOf("EXMOR") == 0 && TickOf("Fixes") == 0 && Has(mine, "WITHOUT:FIX:EXMOR\r\n") && picture() != usual);
+	Look("nothing like this");
+	CHECK(TreeView_GetCount(Part(TICK_TREE)) == 0 && TextOf(Part(NOTE_TEXT)).find("nothing like this") != std::string::npos);
+	Look("");
+	CHECK(TickOf("Main fixes") == 1 && TickOf("EXMOR") == 0);
+
+	// With the mouse on its box. The position of the message is the only thing that is made up.
+	{
+		const HWND tree = Part(TICK_TREE);
+		const HTREEITEM item = Item("Delegated areas");
+		TreeView_EnsureVisible(tree, item);
+		RECT text = {};
+		CHECK(TreeView_GetItemRect(tree, item, &text, TRUE) != FALSE);
+		POINT at = { text.left - 8, (text.top + text.bottom) / 2 };
+		const LPARAM place = MAKELPARAM(at.x, at.y);
+		ClientToScreen(tree, &at);
+		g_MessageAt = MAKELONG(at.x, at.y);
+		CHECK(Replace(module, "GetMessagePos", reinterpret_cast<void*>(&MessagePosition)));
+		for (int state : { 2, 0, 2 })
+		{
+			PostMessageA(tree, WM_LBUTTONDOWN, MK_LBUTTON, place);
+			PostMessageA(tree, WM_LBUTTONUP, 0, place);
+			Wait(50);
+			CHECK(TickOf("Delegated areas") == state);
+		}
+		PostMessageA(tree, WM_LBUTTONDBLCLK, MK_LBUTTON, place);
+		PostMessageA(tree, WM_LBUTTONUP, 0, place);
+		Wait(50);
+		CHECK(TickOf("Delegated areas") == 0);
+	}
+
+	// The maps of the radar and the window go together.
+	Cell(0);
+	Wait(250);
+	CHECK(TextOf(Part(NAME_FIELD)) == "COAST ONLY" && TickOf("Main fixes") == 0 && TickOf("Coastline") == 2);
+	SendMessageA(Part(MAP_LIST), CB_SETCURSEL, 1, 0);
+	SendMessageA(Editor(), WM_COMMAND, MAKEWPARAM(MAP_LIST, CBN_SELCHANGE), reinterpret_cast<LPARAM>(Part(MAP_LIST)));
+	Wait(250);
+	CHECK(saved("ExeterMap") == "2" && TextOf(Part(NAME_FIELD)) == "STD 20 MILE");
+
+	// A map of the user. What is typed is its name, in capitals and without a colon.
+	Push(NEW_BUTTON);
+	CHECK(TextOf(Part(NAME_FIELD)) == "MAP 10" && GetFocus() == Part(NAME_FIELD) && TickOf("Exeter layers") == 0);
+	g_Keys = 0;
+	Type(Part(NAME_FIELD), "my: map");
+	Key(Part(NAME_FIELD), VK_RETURN);
+	CHECK(g_Keys == 0 && TextOf(Part(NAME_FIELD)) == "MY MAP" && Has(mine, "\r\nMAP:10:MY MAP:\r\n") && TextOf(Part(REMOVE_BUTTON)) == "&Delete map");
+	Wait(250);
+	CHECK(saved("ExeterMap") == "10");
+	Tick("Coastline");
+	Look("bristol");
+	Tick("Airspace (ARTCC)");
+	Look("airspace bases");
+	Tick("Free text");
+	Look("");
+	CHECK(Has(mine, "\r\nMAP:10:MY MAP:coast\r\nWITH:LINES:AIRSPACE:") && Has(mine, "WITH:TEXTS:Airspace Bases:PLAIN:base") && TickOf("Airspace (ARTCC)") == 1);
+	Draw();
+	Save(folder + "\\adapter_own_map.bmp");
+	SaveWindow(Editor(), folder + "\\editor_own_map.bmp");
+	const std::string kept = Written(mine);
+
+	// Closed with a key and opened with a command, with the same maps, also after they were read again.
+	Key(Part(TICK_TREE), VK_ESCAPE);
+	CHECK(Editor() == NULL);
+	Draw();
+	CHECK(g_Screen->OnCompileCommand(".rds edit") && Editor() != NULL && TextOf(Part(NAME_FIELD)) == "MY MAP");
+	CHECK(g_World.messages.empty() && g_World.plugin->OnCompileCommand(".rds reload"));
+	Wait(1500);
+	g_World.messages.clear();
+	CHECK(Written(mine) == kept && TextOf(Part(NAME_FIELD)) == "MY MAP" && TickOf("Coastline") == 2 && !IsWindowEnabled(Part(UNDO_BUTTON)));
+
+	// Something else had the file when it was read. The maps in it are not lost with the next change.
+	const HANDLE taken = CreateFileA(mine.c_str(), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+	CHECK(taken != INVALID_HANDLE_VALUE && g_World.plugin->OnCompileCommand(".rds reload"));
+	Wait(1500);
+	CHECK(TextOf(Part(NAME_FIELD)) == "COAST ONLY");
+	CloseHandle(taken);
+	Tick("Coastline");
+	CHECK(Written(mine) == kept);
+	Wait(1500);
+	g_World.messages.clear();
+	Cell(9);
+	Wait(250);
+	CHECK(Written(mine) == kept && TextOf(Part(NAME_FIELD)) == "MY MAP" && TickOf("Coastline") == 2);
+
+	// The file was changed by hand in the meantime. That is not written over.
+	Sleep(20);
+	const std::string added = "WITH:FIX:EXMOR:fix:OPEN:PLAIN\r\nWITH:FIX:GONE:fix:OPEN:PLAIN\r\n";
+	std::ofstream(mine, std::ios::binary | std::ios::app) << added;
+	Tick("Coastline");
+	CHECK(Written(mine) == kept + added && TextOf(Part(NOTE_TEXT)).find("once more") != std::string::npos);
+	Wait(1500);
+	CHECK(TickOf("Coastline") == 2 && TickOf("EXMOR") == 2);
+	// What is not in the sector file has a place of its own, to be taken off.
+	CHECK(TickOf("Not found, or too far away") == 2 && Item("FIX:GONE:fix:OPEN:PLAIN") != NULL);
+	Tick("FIX:GONE:fix:OPEN:PLAIN");
+	CHECK(TickOf("Not found, or too far away") == -1 && !Has(mine, "GONE"));
+	Tick("Coastline");
+	CHECK(TickOf("Coastline") == 0 && Has(mine, "WITH:FIX:EXMOR:fix:OPEN:PLAIN\r\n"));
+
+	// It cannot be written, which is said, and the change is there all the same.
+	SetFileAttributesA(mine.c_str(), FILE_ATTRIBUTE_READONLY);
+	Tick("Coastline");
+	CHECK(TickOf("Coastline") == 2 && TextOf(Part(NOTE_TEXT)).find("Could not save ") == 0);
+	SetFileAttributesA(mine.c_str(), FILE_ATTRIBUTE_NORMAL);
+
+	// Back to how the maps came, and no file is left.
+	Push(REMOVE_BUTTON);
+	CHECK(TextOf(Part(NAME_FIELD)) == "DELEGATED AREAS" && !Has(mine, "MAP:10:") && Has(mine, "MAP:4:"));
+	Cell(3);
+	Wait(250);
+	CHECK(TextOf(Part(NAME_FIELD)) == "STD 40 MILE PLUS" && IsWindowEnabled(Part(REMOVE_BUTTON)));
+	Push(REMOVE_BUTTON);
+	CHECK(TickOf("Main fixes") == 2 && picture() == usual);
+	CHECK(GetFileAttributesA(mine.c_str()) == INVALID_FILE_ATTRIBUTES);
+	CHECK(GetFocus() == Part(TICK_TREE) && g_World.messages.empty());
+	Push(CLOSE_BUTTON);
+	Wait(50);
+	CHECK(Editor() == NULL);
+	Cell(MAIN);
+}
+
+// The parts can be run at the same time, each with a folder of its own.
+extern "C" __declspec(dllexport) int Run(int count, char** arguments)
+{
+	if (count < 4)
+		return std::puts("run <ESExeter.dll> <sector file> <folder for pictures> [display|maps]"), 2;
+	const std::string folder = arguments[3], part = count > 4 ? arguments[4] : "";
+
+	// A profile that names the sector file, for the plugin to find.
+	const std::string profile = folder + "\\adapter_test.prf";
+	std::ofstream(profile, std::ios::binary) << "Settings\tsector\t" << arguments[2] << "\r\n";
+	SetEnvironmentVariableA("ESEXETER_PROFILE", profile.c_str());
+
+	const HDC screen = GetDC(NULL);
+	BITMAPINFO info = {};
+	info.bmiHeader = { sizeof info.bmiHeader, g_World.window.right, -g_World.window.bottom, 1, 32 };
+	g_Context = CreateCompatibleDC(screen);
+	SelectObject(g_Context, CreateDIBSection(g_Context, &info, DIB_RGB_COLORS, &g_Bits, NULL, 0));
+	ReleaseDC(NULL, screen);
+
+	Add("EXS4PB", "0402", 78, 9, 256, 210, 3600, -900, true);
+	Add("BEE52F", "0411", 180, 14, 10, 250, 6500, -1400, true);
+	Add("GBNVD", "7000", 300, 16, 140, 95, 1900, 0, false);
+	Add("VIR26C", "4446", 311, 30, 75, 441, 31500, 1200, true);
+	Add("PARKED", "0403", 0, 0.1, 0, 0, 100, 0, true);
+	Add("FARAWAY", "2000", 20, 330, 0, 400, 30000, 0, true);
+	Add("GLIDER", "", 330, 12, 90, 60, 3000, 0, false);
+	g_World.aircraft[1].state = EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED;
+
+	// A copy, as the map editor writes beside the plugin.
+	const std::string copy = folder + "\\ESExeter.dll", mine = folder + "\\ESExeter_MyMaps.txt";
+	DeleteFileA(mine.c_str());
+	CHECK(CopyFileA(arguments[1], copy.c_str(), FALSE));
+	const HMODULE module = LoadLibraryA(copy.c_str());
+	CHECK(module != NULL);
+	if (module == NULL)
+		return std::printf("Error %lu\n", GetLastError()), 1;
+	CHECK(Replace(module, "GetCursorPos", reinterpret_cast<void*>(&MousePosition)) && Replace(module, "WindowFromPoint", reinterpret_cast<void*>(&MouseWindow)));
+	g_MouseWindow = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, g_World.window.right, g_World.window.bottom, NULL, NULL, NULL, NULL);
+	typedef void (*Init)(EuroScopePlugIn::CPlugIn**);
+	const Init init = reinterpret_cast<Init>(GetProcAddress(module, "EuroScopePlugInInit"));
+	const auto exit = reinterpret_cast<void (*)()>(GetProcAddress(module, "EuroScopePlugInExit"));
+	CHECK(init != NULL && exit != NULL);
+	init(&g_World.plugin);
+	CHECK(g_World.plugin != nullptr);
+	CHECK(g_World.displayName == "Exeter Radar" && !g_World.displayFlags[0] && g_World.displayFlags[1] && g_World.displayFlags[2] && g_World.displayFlags[3]);
+	CHECK(g_World.plugin->OnRadarScreenCreated("Something else", true, true, true, true) == NULL);
+
+	// A new display comes up on Exeter at 40 miles, whatever EuroScope showed.
+	const GeoPoint head = { 50.730280, -3.417222 };
+	g_Screen = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
+	CHECK(g_Screen != nullptr);
+	g_Screen->OnAsrContentLoaded(false);
+	const int toolbar = g_World.toolbar;
+	const double scale = g_World.scale;
+	g_World.toolbar = 0;
+	Draw();
+	Wait(500);
+	CHECK(g_World.objects.empty() && g_World.scale == scale);
+	g_World.toolbar = toolbar;
+	Draw();
+	Wait(1000);
+	CHECK(std::fabs(Range() - 40.0) < 0.15);
+	CHECK(Centred(head));
+	g_World.plugin->OnNewMetarReceived("EGHH", "EGHH 241020Z 25012KT 9999 09/05 Q0999");
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
+	Draw();
+	Save(folder + "\\adapter_new.bmp");
+
+	// What can be clicked: the panel and the moving aircraft in reach, not the whole map.
+	CHECK(Find(1, "panel") != nullptr && Find(2, "map") == nullptr);
+	CHECK(Find(3, "EXS4PB") != nullptr && Find(4, "EXS4PB") != nullptr && Find(4, "EXS4PB")->moveable);
+	CHECK(Find(3, "PARKED") == nullptr && Find(3, "FARAWAY") == nullptr && Find(3, "GLIDER") == nullptr);
+
+	if (part != "maps")
+		TestDisplay(folder, head);
+	if (part != "display")
+		TestEditor(module, folder, mine);
 
 	// Nothing was said while the profile named a sector file that is there.
 	CHECK(g_World.messages.empty());
@@ -1279,7 +1616,19 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(g_World.messages.size() == 1 && g_World.messages[0] == from + sector);
 	CHECK(g_World.plugin->OnCompileCommand(".rds reload"));
 	Draw();
+	// The map editor goes with the display that it is for, also with a name that is not finished.
+	CHECK(g_Screen->OnCompileCommand(".rds edit") && Editor() != NULL);
+	SetFocus(Part(NAME_FIELD));
+	SetWindowTextA(Part(NAME_FIELD), "LAST");
 	g_Screen->OnAsrContentToBeClosed();
+	g_Screen = nullptr;
+	CHECK(Editor() == NULL && Has(mine, "MAP:4:LAST:"));
+	// And with the plugin.
+	EuroScopePlugIn::CRadarScreen* const last = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
+	g_Screen = last;
+	last->OnAsrContentLoaded(false);
+	Draw();
+	CHECK(last->OnCompileCommand(".rds edit") && Editor() != NULL);
 	g_Screen = nullptr;
 
 	// Unloading does not wait long and leaves nothing behind that could still run.
@@ -1289,7 +1638,12 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(FreeLibrary(module));
 	CHECK(GetModuleHandleA("ESExeter.dll") == NULL);
 	Wait(500);
+	CHECK(Editor() == NULL);
+	WNDCLASSA kind;
+	CHECK(!GetClassInfoA(module, "ESExeterMapEditor", &kind));
 	DeleteFileA(profile.c_str());
+	DeleteFileA(mine.c_str());
+	DeleteFileA(copy.c_str());
 	std::printf("%d checks, %d failed\n", g_Checked, g_Failed);
 	return g_Failed == 0 ? 0 : 1;
 }

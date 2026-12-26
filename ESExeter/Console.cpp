@@ -109,8 +109,9 @@ bool Console::HasAreas() const
 {
 	for (bool inset : { false, true })
 		for (std::size_t layer : Layers(inset))
-			if (!m_Maps->layers[layer].areas.empty())
-				return true;
+			for (const MapArea& area : m_Maps->layers[layer].areas)
+				if (MapOf(inset)->without.count(area.item) == 0)
+					return true;
 	return false;
 }
 
@@ -165,7 +166,8 @@ std::vector<Cell> Console::Cells() const
 
 	case Page::Maps:
 	{
-		maps(0, 12, Action::SetMap, settings.map);
+		maps(0, 11, Action::SetMap, settings.map);
+		cells[11] = { "EDIT\nMAPS", Action::EditMaps };
 		if (HasAreas())
 			cells[12] = GoTo("DANGER\nAREAS", Page::Danger);
 		// Only while one of the two maps has them.
@@ -419,6 +421,7 @@ void Console::Do(const Cell& cell)
 		m_Alerts.clear();
 		break;
 	case Action::ShowSettings: Ask(Request::Kind::Settings); break;
+	case Action::EditMaps: Ask(Request::Kind::EditMaps); break;
 	case Action::ToggleInstrument:
 	{
 		bool& shown = settings.*INSTRUMENTS[whole].shown;

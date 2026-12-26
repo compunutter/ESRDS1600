@@ -5,6 +5,7 @@
 #include "../ESExeter/Geo.hpp"
 #include "../ESExeter/Label.hpp"
 #include "../ESExeter/Layout.hpp"
+#include "../ESExeter/MapEdit.hpp"
 #include "../ESExeter/MapSet.hpp"
 #include "../ESExeter/Metar.hpp"
 #include "../ESExeter/Painter.hpp"
@@ -17,6 +18,8 @@
 
 #include <cstdio>
 #include <fstream>
+#include <functional>
+#include <random>
 
 using namespace ESExeter;
 
@@ -425,6 +428,178 @@ static void TestMaps(const std::string& folder)
 	CHECK(console.settings.map == 2 && console.Cells()[12].text.empty());
 	console.settings.insetMap = 1;
 	CHECK(console.Cells()[12].text == "DANGER\nAREAS");
+}
+
+static const MapChoice* ChoiceNamed(const std::vector<MapChoice>& choices, const std::string& label)
+{
+	for (const MapChoice& choice : choices)
+	{
+		const MapChoice* const found = choice.label == label ? &choice : ChoiceNamed(choice.children, label);
+		if (found != nullptr)
+			return found;
+	}
+	return nullptr;
+}
+
+// What the user ticks in the map editor, and the file that it is kept in.
+static void TestMapEdit(const std::string& folder)
+{
+	typedef std::vector<std::string> Texts;
+	const std::vector<MapPlan> originals = ReadPlans(DEFINITIONS);
+	CHECK(originals.size() == 2 && originals[1].name == "SECOND ONE" && originals[1].layers == Texts({ "coast", "other", "missing" }));
+	const std::vector<MapPlan> read = ReadPlans(std::string(DEFINITIONS) + "MAP:2:TWO:other\r\nWITH:FIX:EGTE:green:FIELD:BOLD\r\nWITHOUT:FIX:EXMOR\r\nMAP:3:MINE:\r\nNOMAP:1\r\nNOMAP:8\r\n");
+	CHECK(read.size() == 2 && read[0].number == 2 && read[0].name == "TWO" && read[0].with == Texts({ "FIX:EGTE:green:FIELD:BOLD" }) && read[0].without == Texts({ "FIX:EXMOR" }));
+	CHECK(read[1].number == 3 && read[1].layers.empty());
+	CHECK(WritePlans(originals, originals).empty());
+	CHECK(ReadPlans(DEFINITIONS + WritePlans(read, originals)) == read);
+
+	// It is shown and left out by map, not by layer.
+	const std::shared_ptr<const SectorData> sector = LoadSector(folder + "\\test.sct");
+	std::shared_ptr<const MapSet> maps = BuildMapSet(DEFINITIONS, originals, sector.get());
+	const std::vector<MapChoice> choices = ListChoices(*maps, sector.get());
+	const auto choice = [&](const std::string& label) -> const MapChoice&
+	{
+		static const MapChoice none;
+		const MapChoice* const found = ChoiceNamed(choices, label);
+		CHECK(found != nullptr);
+		return found == nullptr ? none : *found;
+	};
+	const auto change = [&](std::size_t map, const MapChoice& what, bool on)
+	{
+		std::vector<MapPlan> plans = maps->plans;
+		plans[map] = Change(*maps, map, &originals[map], what, on);
+		CHECK(ReadPlans(DEFINITIONS + WritePlans(plans, originals)) == plans);
+		maps = BuildMapSet(DEFINITIONS, plans, sector.get());
+		CHECK(StateOf(what, KeysOn(*maps, map), maps->plans[map]) == (on ? Ticked::Yes : Ticked::No));
+	};
+	CHECK(choice("Fixes").children.size() == 1 && choice("Airports").children.size() == 1 && choice("Airspace (ARTCC)").children.size() == 3);
+	CHECK(choice("Free text").children.size() == 5 && ChoiceNamed(choices, "VORs") == nullptr);
+	change(1, choice("EXMOR"), false);
+	CHECK(maps->plans[1].without == Texts({ "FIX:EXMOR" }) && maps->maps[1].without.size() == 1 && maps->maps[0].without.empty());
+	CHECK(StateOf(choice("other"), KeysOn(*maps, 1), maps->plans[1]) == Ticked::Partly);
+	change(1, choice("EXMOR"), true);
+	CHECK(maps->plans == originals);
+	// The other map does not have the layer, so it gets a line. The look is that of the map file.
+	change(0, choice("EXMOR"), true);
+	CHECK(maps->plans[0].with == Texts({ "FIX:EXMOR:green:FILLED:BOLD:ABOVE" }) && maps->maps[0].layers.size() == 2 && maps->layers[maps->maps[0].layers[1]].marks.size() == 1);
+	change(0, choice("EGD100"), true);
+	CHECK(maps->plans[0].with.size() == 2 && maps->maps[0].with[1].size() == 1);
+	// With its layer, the line for it is not needed, and the layer is where the original has it.
+	change(0, choice("other"), true);
+	CHECK(maps->plans[0].with.size() == 1 && maps->plans[0].layers == Texts({ "coast", "other" }));
+	change(0, choice("other"), false);
+	change(0, choice("EGD100"), false);
+	CHECK(maps->plans == originals);
+	change(1, choice("coast"), false);
+	CHECK(maps->plans[1].layers == Texts({ "other", "missing" }));
+	change(1, choice("coast"), true);
+	CHECK(maps->plans == originals);
+	// A whole group of texts is one line, in place of one for a text of it.
+	const MapChoice& group = choice("Airspace Bases");
+	CHECK(group.children.size() == 1 && group.children[0].label.compare(0, 6, "FL65  ") == 0);
+	change(0, group.children[0], true);
+	CHECK(maps->plans[0].with.size() == 1 && maps->plans[0].with[0].compare(0, 25, "TEXT:Airspace Bases:FL65:") == 0 && maps->maps[0].with[0].size() == 1);
+	change(0, group.children[0], false);
+	change(0, group, true);
+	CHECK(maps->plans[0].with == Texts({ "TEXTS:Airspace Bases:PLAIN:base" }));
+	change(0, group, false);
+	CHECK(maps->plans == originals);
+
+	// A text that has moved a little is still found. What is gone can be taken off.
+	std::vector<MapPlan> plans = originals;
+	plans[0].with = { "TEXT:Airspace Bases:FL65:50.571:-3.460:PLAIN:green", "TEXT:Airspace Bases:FL65:51.571:-3.460:PLAIN:green", "FIX:GONE:green:OPEN:PLAIN" };
+	maps = BuildMapSet(DEFINITIONS, plans, sector.get());
+	const MapChoice missing = ListMissing(*maps, 0);
+	CHECK(missing.children.size() == 2 && missing.children[1].line == "FIX:GONE:green:OPEN:PLAIN" && maps->maps[0].with[0].size() == 1);
+	CHECK(StateOf(missing, KeysOn(*maps, 0), plans[0]) == Ticked::Yes);
+	change(0, missing, false);
+	CHECK(maps->plans[0].with == Texts({ plans[0].with[0] }));
+
+	// Searching. A group with the words in its name is there with all that is in it.
+	const auto count = [&](const char* words)
+	{
+		std::size_t items = 0;
+		const std::function<void(const std::vector<MapChoice>&)> add = [&](const std::vector<MapChoice>& all)
+		{
+			for (const MapChoice& one : all)
+			{
+				items += one.key.empty() ? 0 : 1;
+				add(one.children);
+			}
+		};
+		add(FindChoices(choices, words));
+		return items;
+	};
+	CHECK(count(" exmor ") == 2 && count("egd2") == 1 && count("smaa bases") == 1 && count("nothing") == 0 && count("") > 15);
+	CHECK(FindChoices(choices, "fl65").size() == 1 && FindChoices(choices, "fl65")[0].children[0].line.empty());
+
+	// A display without a sector file loses nothing of what was chosen before.
+	maps = BuildMapSet(DEFINITIONS, read, nullptr);
+	std::vector<MapPlan> kept = read;
+	kept[0] = Change(*maps, 0, &originals[1], { "coast", "", "", "coast" }, true);
+	CHECK(kept[0].layers == Texts({ "coast", "other" }) && kept[0].with == read[0].with && kept[0].without == read[0].without);
+
+	// The file is replaced as a whole, and goes when there is nothing to keep.
+	const std::string path = folder + "\\mine.txt";
+	std::string text;
+	CHECK(WriteWholeFile(path, "one") && WriteWholeFile(path, "two") && ReadWholeFile(path, text) && text == "two" && !FileExists(path + ".new"));
+	CHECK(WriteWholeFile(path, "") && !FileExists(path) && WriteWholeFile(path, "") && !WriteWholeFile(folder + "\\none\\mine.txt", "one"));
+}
+
+// Whatever is ticked in whatever order, exactly that changes, and the file says the same.
+static void TestAllEdits(const std::string& definitions, const SectorData* sector)
+{
+	const std::vector<MapPlan> originals = ReadPlans(definitions);
+	std::shared_ptr<const MapSet> maps = BuildMapSet(definitions, originals, sector);
+	const std::vector<MapChoice> choices = ListChoices(*maps, sector);
+	std::vector<const MapChoice*> all[3];		// by how much is in them
+	const std::function<void(const std::vector<MapChoice>&, int)> gather = [&](const std::vector<MapChoice>& some, int depth)
+	{
+		for (const MapChoice& choice : some)
+		{
+			all[choice.children.empty() ? 2 : depth == 0 ? 0 : 1].push_back(&choice);
+			gather(choice.children, depth + 1);
+		}
+	};
+	gather(choices, 0);
+	for (const MapChoice& choice : choices)
+		std::printf("%s: %d\n", choice.label.c_str(), static_cast<int>(choice.children.size()));
+	CHECK(all[0].size() == 12 && all[1].size() > 50 && all[2].size() > 1000);
+
+	const std::function<void(const MapChoice&, MapKeys&)> keysOf = [&](const MapChoice& choice, MapKeys& keys)
+	{
+		if (!choice.key.empty())
+			keys.insert(choice.key);
+		for (const MapChoice& child : choice.children)
+			keysOf(child, keys);
+	};
+	std::mt19937 random(1);
+	const ULONGLONG start = GetTickCount64();
+	int steps = 0;
+	for (; steps < 400 && GetTickCount64() - start < 20000; ++steps)
+	{
+		const std::size_t map = random() % maps->plans.size();
+		const std::vector<const MapChoice*>& from = all[steps % 40 == 0 ? 0 : 1 + random() % 2];
+		const MapChoice& choice = *from[random() % from.size()];
+		MapKeys expected = KeysOn(*maps, map), chosen;
+		keysOf(choice, chosen);
+		const bool on = StateOf(choice, expected, maps->plans[map]) != Ticked::Yes;
+		for (const std::string& key : chosen)
+			if (on)
+				expected.insert(key);
+			else
+				expected.erase(key);
+		std::vector<MapPlan> plans = maps->plans;
+		plans[map] = Change(*maps, map, &originals[map], choice, on);
+		CHECK(ReadPlans(definitions + "\n" + WritePlans(plans, originals)) == plans);
+		maps = BuildMapSet(definitions, plans, sector);
+		const MapKeys now = KeysOn(*maps, map);
+		CHECK(now == expected && maps->problems.empty() && ListMissing(*maps, map).children.empty());
+		if (now != expected)
+			std::printf("%s %s on map %d\n", on ? "Ticking" : "Unticking", choice.label.c_str(), plans[map].number);
+	}
+	std::printf("%d changes in %d ms\n", steps, static_cast<int>(GetTickCount64() - start));
+	CHECK(steps == 400);
 }
 
 // The profile names a sector file, one that has been replaced or moved, or none at all.
@@ -908,7 +1083,7 @@ static void TestRnp()
 	CHECK(console.Cells()[13].text == "M13" && console.Cells()[14].text == "PAGE\nSELECT" && console.Cells()[15].text == "MAIN");
 	console.Press(15);
 	console.Press(CellNamed(console, "MAPS"));
-	CHECK(console.Cells()[11].text == "M12" && console.Cells()[12].text.empty() && console.Cells()[13].text == "RNP\nFIXES" && console.Cells()[14].text == "NUMBER");
+	CHECK(console.Cells()[10].text == "M11" && console.Cells()[11].text == "EDIT\nMAPS" && console.Cells()[12].text.empty() && console.Cells()[13].text == "RNP\nFIXES" && console.Cells()[14].text == "NUMBER");
 }
 
 static void TestLabels()
@@ -1446,6 +1621,7 @@ int main(int count, char** arguments)
 	TestSettingsWindow();
 	TestCursor();
 	TestMaps(scratch);
+	TestMapEdit(scratch);
 	TestFindSector(scratch);
 	TestSettings();
 	TestConsole();
@@ -1471,6 +1647,7 @@ int main(int count, char** arguments)
 		for (const std::string& problem : maps->problems)
 			std::printf("%s\n", problem.c_str());
 		CHECK(maps->problems.empty());
+		TestAllEdits(definitions, sector.get());
 		CHECK(maps->Find(4) != nullptr && maps->Find(4)->name == "STD 40 MILE PLUS");
 		CHECK(maps->qfe == 3 && maps->airfieldName == "EGTE" && Near(maps->airfield.lat, EXETER.lat, 1e-4));
 		std::size_t used = 0;

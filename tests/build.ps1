@@ -5,7 +5,7 @@ $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.
 $bin = Join-Path $PSScriptRoot 'bin'
 $obj = Join-Path $bin 'obj'
 New-Item -ItemType Directory -Force $obj | Out-Null
-$core = 'Alerts', 'Console', 'CrossCursor', 'DirectionFinder', 'Label', 'MapSet', 'Metar', 'Painter', 'Paths', 'ProfileFinder', 'Sector', 'Settings', 'SettingsWindow', 'WebSocket', 'Instruments'
+$core = 'Alerts', 'Console', 'CrossCursor', 'DirectionFinder', 'Label', 'MapEdit', 'MapEditor', 'MapSet', 'Metar', 'Painter', 'Paths', 'ProfileFinder', 'Sector', 'Settings', 'SettingsWindow', 'WebSocket', 'Instruments'
 $programs = Get-ChildItem $PSScriptRoot -Filter *.cpp
 $sources = @($core | ForEach-Object { "`"$PSScriptRoot\..\ESExeter\$_.cpp`"" }) + @($programs | ForEach-Object { "`"$($_.FullName)`"" })
 $libraries = 'user32.lib gdi32.lib advapi32.lib shell32.lib ws2_32.lib comctl32.lib'

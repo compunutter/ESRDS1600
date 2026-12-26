@@ -28,7 +28,7 @@ enum class Action
 	SetUpCode, SetCodeOut, ToggleCode,
 	ToggleOverride, SetSide, ToggleSpeed, TogglePlan, ToggleLarge, ResetLabels, TogglePrimary, ToggleSsr, SetRange, StepRange,
 	Point, DropLine, DropLines, CentreRadar, CentreTarget, SetSsrTrail, SetPrimaryTrail, SetVector, Restore, Acknowledge,
-	SetRings, ShowSettings, ToggleInstrument, Order, Deselect
+	SetRings, ShowSettings, EditMaps, ToggleInstrument, Order, Deselect
 };
 
 // What only EuroScope can do. The display asks for it and the radar screen carries it out.
@@ -51,7 +51,7 @@ struct FilterRow
 
 struct Request
 {
-	enum class Kind { None, Range, Centre, Settings, Order } kind = Kind::None;
+	enum class Kind { None, Range, Centre, Settings, EditMaps, Order } kind = Kind::None;
 	GeoPoint centre;
 	Order order = Order::Assume;
 	std::string callsign;
@@ -101,6 +101,7 @@ public:
 
 	// The layers of the main map or of the inset, with the RNP fixes that were chosen.
 	std::vector<std::size_t> Layers(bool inset) const;
+	const VideoMap* MapOf(bool inset) const;
 
 	// The menu.
 	Page CurrentPage() const { return m_Page; }
@@ -144,7 +145,6 @@ public:
 	std::vector<Request> TakeRequests();
 
 private:
-	const VideoMap* MapOf(bool inset) const;
 	bool ShowsRnp(const std::string& runway) const;
 	void Go(Page page);
 	void Do(const Cell& cell);

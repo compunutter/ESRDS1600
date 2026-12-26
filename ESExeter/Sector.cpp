@@ -81,6 +81,7 @@ private:
 	std::string m_Prefix;
 	std::string m_Group;
 	Section m_Section = Section::None;
+	PointKind m_Kind = FixPoint;
 	int m_InfoLine = 0;
 };
 
@@ -111,6 +112,7 @@ void SectorParser::Begin(std::string_view header)
 		m_Prefix = "STAR:";
 	if (!m_Prefix.empty())
 		m_Section = Section::Lines;
+	m_Kind = name == "[airport]" ? AirportPoint : name == "[vor]" ? VorPoint : name == "[ndb]" ? NdbPoint : FixPoint;
 }
 
 void SectorParser::PointLine(std::size_t first)
@@ -119,7 +121,8 @@ void SectorParser::PointLine(std::size_t first)
 	if (m_Tokens.size() < first + 2 || !ParseCoordinate(m_Tokens[first].text, point.lat)
 		|| !ParseCoordinate(m_Tokens[first + 1].text, point.lon) || !IsReal(point))
 		return;
-	m_Data.points.emplace(std::string(m_Tokens[0].text), point);
+	if (m_Data.points.emplace(std::string(m_Tokens[0].text), point).second)
+		m_Data.names[m_Kind].push_back(std::string(m_Tokens[0].text));
 }
 
 void SectorParser::RunwayLine()

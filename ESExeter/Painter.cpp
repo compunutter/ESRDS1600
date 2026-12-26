@@ -363,6 +363,10 @@ void Painter::DrawMap(HDC context, const Frame& frame, const Scope& scope, Pictu
 	std::vector<double> key = { static_cast<double>(settings.rings), static_cast<double>(m_NameSize),
 		static_cast<double>(m_CompassSize), static_cast<double>(settings.font), settings.smooth ? 1.0 : 0.0 };
 	key.push_back(static_cast<double>(settings.dangerAreas));
+	// The same layers may be on two maps that leave out different things.
+	const VideoMap* const map = frame.console->MapOf(scope.inset);
+	key.push_back(static_cast<double>(frame.maps->serial));
+	key.push_back(map == nullptr ? 0.0 : static_cast<double>(map->number));
 	for (std::size_t layer : frame.console->Layers(scope.inset))
 		key.push_back(static_cast<double>(layer));
 	if (cache.Prepare(context, scope.area, frame.maps, scope.view, key))
@@ -406,10 +410,12 @@ void Painter::DrawStatic(HDC context, const Frame& frame, const Scope& scope)
 	Fill(context, scope.area, maps.ColorOf("background"));
 
 	const std::vector<std::size_t> layers = frame.console->Layers(scope.inset);
+	const VideoMap* const map = frame.console->MapOf(scope.inset);
+	const auto isShown = [&](std::size_t item) { return map == nullptr || map->without.count(item) == 0; };
 	std::vector<POINT> points;
 	for (std::size_t index : layers)
 		for (const MapArea& area : maps.layers[index].areas)
-			if (frame.console->settings.dangerAreas >> area.number & 1)
+			if ((frame.console->settings.dangerAreas >> area.number & 1) != 0 && isShown(area.item))
 			{
 				points.clear();
 				for (const GeoPoint& corner : area.corners)
@@ -427,7 +433,7 @@ void Painter::DrawStatic(HDC context, const Frame& frame, const Scope& scope)
 		for (const MapLine& line : maps.layers[index].lines)
 		{
 			const POINT low = Whole(scope.view.ToScreen(line.southWest)), high = Whole(scope.view.ToScreen(line.northEast));
-			if (high.x < scope.area.left || low.x > scope.area.right || low.y < scope.area.top || high.y > scope.area.bottom)
+			if (high.x < scope.area.left || low.x > scope.area.right || low.y < scope.area.top || high.y > scope.area.bottom || !isShown(line.item))
 				continue;
 			points.clear();
 			for (const GeoPoint& point : line.points)
@@ -442,7 +448,7 @@ void Painter::DrawStatic(HDC context, const Frame& frame, const Scope& scope)
 			for (const MapMark& mark : maps.layers[index].marks)
 			{
 				POINT at = Whole(scope.view.ToScreen(mark.position));
-				if ((mark.symbol != Symbol::None) != symbols || !PtInRect(&scope.area, at))
+				if ((mark.symbol != Symbol::None) != symbols || !PtInRect(&scope.area, at) || !isShown(mark.item))
 					continue;
 				RECT area = AreaOf(context, at, mark);
 				for (int step : { 0, 1, -1, 2, -2, 3, -3 })

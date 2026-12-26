@@ -40,11 +40,16 @@ public:
 
 	bool WantsDirectionFinder() const { return m_Console.settings.df; }
 
+	int MapNumber() const { return m_Console.settings.map; }
+	// After a change of the maps, or when another one is chosen in the map editor.
+	void ShowMap(int number);
+
 	// Before the plugin is unloaded.
 	void ReleaseCursor() { m_Cursor.Release(); }
 
 private:
 	bool IsShowing() const;
+	void TakeMaps();
 	void StoreSettings(bool all);
 	ESExeter::Layout CurrentLayout();
 	ESExeter::View CurrentView();

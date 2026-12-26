@@ -55,7 +55,7 @@ What is **a guess**, because no photograph or document shows it:
 
 To have other plugins such as UK Controller Plugin or RDF draw on it, allow them on the display type *Exeter Radar* in the same dialog.
 
-EuroScope's own display settings, such as the list of fixes, airways and free text to show, have no effect on this display. What is on it is chosen with **MAPS** on the panel, and what is on each map is in the [map file](#changing-the-maps).
+EuroScope's own display settings, such as the list of fixes, airways and free text to show, have no effect on this display. What is on it is chosen with **MAPS** on the panel, and what is on each map with **MAPS > EDIT MAPS**, see [below](#changing-the-maps).
 
 The maps come from the sector file that the open profile names, so they follow the AIRAC cycle. When that file has been replaced by a newer one, the newest is used. When the profile names none, or one that has been moved, the newest one of the UK controller pack is used. The chat area then says so. `.rds sector` chooses another file, and `41 Caution - No Sector File` in the message box means that none was found.
 
@@ -84,7 +84,7 @@ The line above the menu says what the mouse buttons do at the moment.
 
 | Menu | |
 |---|---|
-| MAPS | The map. **RNP FIXES** is for the approach fixes that maps 4 and 5 show, and **DANGER AREAS** for the parts of Dartmoor that are active, see below |
+| MAPS | The map. **EDIT MAPS** is for changing what is on each, see [below](#changing-the-maps). There is room for eleven maps, and **NUMBER** is for the others. **RNP FIXES** is for the approach fixes that maps 4 and 5 show, and **DANGER AREAS** for the parts of Dartmoor that are active, see below |
 | QNH ENTRY | From the Exeter METAR until one is keyed in. Accepting nothing goes back to the METAR. All levels are flight levels while it is `----` |
 | CODE CALLSIGN | Changes between codes and callsigns, as the flag CCS does |
 | PAGE SELECT | What the inset shows: either final, the airfield or any point. **MAP** gives it a map of its own, otherwise it has the one of the main map. **FILTERS** puts the filter page there instead, see below, until a place for the map is chosen again |
@@ -109,6 +109,7 @@ The line above the menu says what the mouse buttons do at the moment.
 | `.rds cf2 7000 out on` | Set code filter 2. One word at a time works as well, as in `.rds cf2 off`. `a` is any digit |
 | `.rds settings` | Open or close the settings window, as **ENG > DISPLAY SETTINGS** does |
 | `.rds wind`, `.rds pressure`, `.rds rvr` | Show or hide the weather displays, as the buttons under **ENG** do |
+| `.rds edit` | Open the map editor, as **MAPS > EDIT MAPS** does |
 | `.rds reload` | Read the maps and the sector file again, and say which file that is |
 | `.rds sector` | Choose the sector file for the maps. It is kept with the profile. `.rds sector auto` goes back to the one of the profile |
 
@@ -215,9 +216,37 @@ Unlike a screen that is wholly its own, it stays geo-referenced. Zoom, pan, list
 
 ## Changing the maps
 
+**MAPS > EDIT MAPS** or `.rds edit` opens the map editor. It works like the display settings of EuroScope: what has a tick is on the map.
+
+![The map editor](docs/editor.png)
+
+| Part | |
+|---|---|
+| Map | The map to change. The radar shows the same one |
+| Name | As on the button of the map and in the status part |
+| Find | Shows only what has these letters in its name |
+| List | **Exeter layers** is what the maps are made of at first. The rest is all that the sector file has within 150 nm of Exeter: airports, runway centrelines, VORs, NDBs, fixes, airspace, airways, SIDs, STARs, geography and free text. A click on a box, or the space bar, changes it. A grey tick means that only a part of the group is on the map |
+| New, Copy | Another map, empty or like this one |
+| Restore original, Delete map | Puts a map that came with the plugin back as it was, or takes away one that you made |
+| Undo | One change back, up to when the window was opened |
+
+A change shows on the radar at once and is saved at once. It is for that map only, so a fix that is taken off map 4 stays on map 5. What is ticked as part of a layer looks as it does there. The rest has the colours of the most similar thing on the display.
+
+The ticks of the RNP fixes mean that they can be shown. **RNP fixes of the runway in use** has those of both runways, and **MAPS > RNP FIXES** says which of them there are at the moment. **RNP fixes 08** and **RNP fixes 26** are always shown on a map that has only them.
+
+The changes are in `ESExeter_MyMaps.txt` beside the DLL. All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and it is gone when none is. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
+
+A line in that file can be changed by hand, for another colour or style, and `.rds reload` reads it again:
+
+```
+WITH:FIX:LUFMA:fix_minor:OPEN:PLAIN
+```
+
+### The map file
+
 [ESExeter_Maps.txt](ESExeter/ESExeter_Maps.txt) has the colours, layers and maps, and explains itself. It is built into the plugin. A copy beside the DLL is used instead, and `.rds reload` reads it again. Such a copy stays as it is when the plugin is updated, so delete it or make a new one then. A name that is missing from the sector file is reported in the message box.
 
-What EuroScope lists in its display settings can be added by the same name. This line puts an area on every map that has the layer it is in:
+What EuroScope lists in its display settings can be added to a layer by the same name. This line puts an area on every map that has the layer it is in:
 
 ```
 LINES:AIRSPACE:Berry Head CTA (Conditional):airway:SOLID:1
@@ -229,7 +258,7 @@ and this one free text, here every group with *Airspace Bases* in its name:
 TEXTS:*Airspace Bases*:PLAIN:base
 ```
 
-The `MAP` lines at the end of the file say which layers each map has. To have a map without the bases, take `bases` out of its line.
+The `MAP` lines at the end of the file say which layers each map has. A map that was changed with the map editor is as `ESExeter_MyMaps.txt` says instead.
 
 The northern boundary is a line of nine points in that file, which are corners of the Cardiff and Bristol CTAs in the sector file of AIRAC 2026/13. The whole of both is on map 9. The long line east of Exeter on map 4 is three points, which are corners of the West and Southern CTAs. Neither follows the AIRAC cycle, so check them when those change. The unit tests compare the eastern one with the sector file.
 
@@ -243,8 +272,8 @@ Open `ESExeter.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`.
 
 | Program | Checks |
 |---|---|
-| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, and that the sector file has every name the maps use |
-| `adapter\run.exe <ESExeter.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, unloading |
+| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, changes to the maps, and that the sector file has every name the maps use |
+| `adapter\run.exe <ESExeter.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, unloading. It takes about a minute and a half. With `display` or `maps` behind it, it runs only that part, and both can run at the same time with a folder for each |
 | `direction_finder.exe <port> <seconds>` | The direction finder, against `node tests\fake_trackaudio.js <port>` |
 | `render.exe <sector file> <map file> <picture.bmp>` | Draws the display with example traffic |
 
@@ -255,6 +284,7 @@ Open `ESExeter.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`.
 | `Painter`, `Layout`, `Label`, `Alerts` | What is drawn |
 | `Metar`, `Instruments` | The weather, and what the three weather displays show of it |
 | `MapSet`, `Sector` | Video maps from the map file and the sector file |
+| `MapEdit`, `MapEditor` | What can be ticked and what a tick changes, and the window for it |
 | `View`, `Geo` | From places to pixels |
 | `CrossCursor` | The cursor of the real display |
 | `DirectionFinder`, `WebSocket` | Who is transmitting |

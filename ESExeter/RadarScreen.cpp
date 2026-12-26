@@ -104,16 +104,28 @@ View CExeterScreen::CurrentView()
 	return View(places, screen);
 }
 
+void CExeterScreen::TakeMaps()
+{
+	if (m_Maps == m_Plugin.Maps())
+		return;
+	m_Maps = m_Plugin.Maps();
+	m_Console.SetMaps(m_Maps.get());
+}
+
+void CExeterScreen::ShowMap(int number)
+{
+	TakeMaps();
+	if (m_Maps->Find(number) != nullptr)
+		m_Console.settings.map = number;
+	RequestRefresh();
+}
+
 void CExeterScreen::OnRefresh(HDC hDC, int Phase)
 {
 	if (Phase != EuroScopePlugIn::REFRESH_PHASE_BEFORE_TAGS)
 		return;
 	m_LastRefresh = GetTickCount64();
-	if (m_Maps != m_Plugin.Maps())
-	{
-		m_Maps = m_Plugin.Maps();
-		m_Console.SetMaps(m_Maps.get());
-	}
+	TakeMaps();
 	m_Console.SetArrivals(m_Plugin.Arrivals());
 	const Layout layout = m_Layout;
 	const View view = m_View;
@@ -538,6 +550,9 @@ void CExeterScreen::CarryOut(POINT point)
 		case Request::Kind::Settings:
 			m_Window.open = !m_Window.open;
 			break;
+		case Request::Kind::EditMaps:
+			m_Plugin.EditMaps(*this);
+			break;
 		case Request::Kind::Order:
 			GiveOrder(request, point);
 			break;
@@ -631,6 +646,8 @@ bool CExeterScreen::OnCompileCommand(const char* sCommandLine)
 		[&](const InstrumentSettings& one) { return words[1] == one.name; });
 	if (words.size() == 2 && words[1] == "settings")
 		m_Window.open = !m_Window.open;
+	else if (words.size() == 2 && words[1] == "edit")
+		m_Plugin.EditMaps(*this);
 	else if (words.size() == 2 && instrument != std::end(INSTRUMENTS))
 		m_Console.settings.*instrument->shown = !(m_Console.settings.*instrument->shown);
 	else if (words.size() < 3 || (words.size() > 3 && words[1].substr(0, 2) != "cf"))

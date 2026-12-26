@@ -4,20 +4,20 @@
 #include "TextLines.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <unordered_map>
 
 namespace ESExeter
 {
 namespace
 {
 
-// Nothing further than this from the airfield can matter to it.
-const double REACH_NM = 150.0;
-
 // Long coastlines are cut up, so that the parts off the screen can be passed over.
 const std::size_t LONGEST_LINE = 200;
 
-// In a map, it stands for the layers of all runways.
-const char* const RNP_LAYERS = "rnp";
+// How far a free text may have moved from one sector file to the next.
+const double MOVED_NM = 3.0;
 
 bool SamePlace(const GeoPoint& left, const GeoPoint& right)
 {
@@ -49,17 +49,24 @@ public:
 	Builder(MapSet& maps, const SectorData* sector) : m_Maps(maps), m_Sector(sector) {}
 
 	void Read(const std::string& definitions);
+	void AddMap(const MapPlan& plan);
 
 private:
+	void StartLayer(const std::string& name);
+	std::size_t Item(const std::string& key, const std::string& label, const std::string& line);
+	void Claim(std::size_t from, const std::string& key, const std::string& label, const std::string& line);
+
 	void Header(const std::vector<std::string_view>& fields, const std::string& line);
 	void Content(const std::vector<std::string_view>& fields, const std::string& line);
-	void AddGroups(const std::string& section, const std::string& group, const MapLine& pen);
+	void AddGroups(const std::string& section, const std::string& group, const MapLine& pen, const std::string& look);
 	void AddLines(const LineGroup& segments, const MapLine& pen);
 	void AddLine(MapLine line);
 	void AddPath(const std::vector<std::string_view>& fields, const std::string& line);
 	void AddArea(const std::vector<std::string_view>& fields, const std::string& line);
 	void AddTexts(const std::vector<std::string_view>& fields, const std::string& line);
-	void AddMap(const std::vector<std::string_view>& fields);
+	void AddText(const std::vector<std::string_view>& fields, const std::string& line);
+	void PutText(const std::string& group, const std::string& text, const GeoPoint& place, const std::string& style, const std::string& color,
+		const std::string& line);
 	void AddCentreline(const std::string& airport, double length, Color color);
 	bool Locate(const std::string& name, GeoPoint& position);
 	Color Named(std::string_view name, const std::string& line);
@@ -67,7 +74,44 @@ private:
 
 	MapSet& m_Maps;
 	const SectorData* m_Sector;
+	std::unordered_map<std::string, std::size_t> m_Items;	// by key
+	std::set<std::size_t> m_InLayer;		// the items of the layer that is being read
+	std::vector<std::size_t> m_Given;		// the items of the line that is being read
 };
+
+void Builder::StartLayer(const std::string& name)
+{
+	m_Maps.layers.emplace_back();
+	m_Maps.layers.back().name = m_Maps.layers.back().title = name;
+	m_InLayer.clear();
+}
+
+// For something that has just been put in the layer.
+std::size_t Builder::Item(const std::string& key, const std::string& label, const std::string& line)
+{
+	const auto added = m_Items.emplace(key, m_Maps.items.size());
+	const std::size_t item = added.first->second;
+	if (added.second)
+		m_Maps.items.push_back({ key, label, line });
+	else if (m_Maps.items[item].line.empty())
+		m_Maps.items[item].line = line;
+	if (m_InLayer.insert(item).second)
+		m_Maps.layers.back().items.push_back(item);
+	if (std::find(m_Given.begin(), m_Given.end(), item) == m_Given.end())
+		m_Given.push_back(item);
+	return item;
+}
+
+// The lines of the layer from a certain one on are one item. There may be none, when all are far away.
+void Builder::Claim(std::size_t from, const std::string& key, const std::string& label, const std::string& line)
+{
+	std::vector<MapLine>& lines = m_Maps.layers.back().lines;
+	if (from == lines.size())
+		return;
+	const std::size_t item = Item(key, label, line);
+	for (; from < lines.size(); ++from)
+		lines[from].item = item;
+}
 
 Color Builder::Named(std::string_view name, const std::string& line)
 {
@@ -105,9 +149,7 @@ void Builder::AddLine(MapLine line)
 		line.northEast.lat = std::max(line.northEast.lat, point.lat);
 		line.northEast.lon = std::max(line.northEast.lon, point.lon);
 	}
-	const GeoPoint nearest = { std::clamp(m_Maps.airfield.lat, line.southWest.lat, line.northEast.lat),
-		std::clamp(m_Maps.airfield.lon, line.southWest.lon, line.northEast.lon) };
-	if (DistanceNm(m_Maps.airfield, nearest) < REACH_NM)
+	if (IsInReach(m_Maps.airfield, line.southWest, line.northEast))
 		m_Maps.layers.back().lines.push_back(std::move(line));
 }
 
@@ -129,10 +171,16 @@ void Builder::AddLines(const LineGroup& segments, const MapLine& pen)
 	AddLine(std::move(line));
 }
 
-void Builder::AddGroups(const std::string& section, const std::string& group, const MapLine& pen)
+void Builder::AddGroups(const std::string& section, const std::string& group, const MapLine& pen, const std::string& look)
 {
 	if (m_Sector == nullptr)
 		return;
+	const auto add = [&](const std::string& key, const LineGroup& segments)
+	{
+		const std::size_t from = m_Maps.layers.back().lines.size();
+		AddLines(segments, pen);
+		Claim(from, key, key.substr(section.size() + 1), "LINES:" + key + look);
+	};
 	const std::string key = section + ":" + group;
 	if (group.empty() || group.back() != '*')
 	{
@@ -140,7 +188,7 @@ void Builder::AddGroups(const std::string& section, const std::string& group, co
 		if (found == m_Sector->lines.end())
 			Complain(group + " not in sector");
 		else
-			AddLines(found->second, pen);
+			add(key, found->second);
 		return;
 	}
 	const std::string start = key.substr(0, key.size() - 1);
@@ -148,7 +196,7 @@ void Builder::AddGroups(const std::string& section, const std::string& group, co
 	if (found == m_Sector->lines.end() || found->first.compare(0, start.size(), start) != 0)
 		Complain(group + " not in sector");
 	for (; found != m_Sector->lines.end() && found->first.compare(0, start.size(), start) == 0; ++found)
-		AddLines(found->second, pen);
+		add(found->first, found->second);
 }
 
 void Builder::AddPath(const std::vector<std::string_view>& fields, const std::string& line)
@@ -157,15 +205,20 @@ void Builder::AddPath(const std::vector<std::string_view>& fields, const std::st
 	path.color = Named(fields[1], line);
 	path.style = StyleOf(fields[2]);
 	path.width = std::max(1, ToInt(fields[3], 1));
+	// A name has no comma, and may be left out.
+	const bool named = fields[4].find(',') == std::string_view::npos;
+	const std::string name(fields[4]);
 	std::vector<std::string_view> place;
-	for (std::size_t i = 4; i < fields.size(); ++i)
+	for (std::size_t i = named ? 5 : 4; i < fields.size(); ++i)
 	{
 		Split(fields[i], ',', place);
 		if (place.size() != 2)
 			return Complain("Not understood: " + line);
 		path.points.push_back({ ToDouble(place[0]), ToDouble(place[1]) });
 	}
+	const std::size_t from = m_Maps.layers.back().lines.size();
 	AddLine(std::move(path));
+	Claim(from, "PATH:" + name, named ? name : "Line from " + name, line);
 }
 
 // The lines of the group have to go round it, one after the other.
@@ -187,6 +240,8 @@ void Builder::AddArea(const std::vector<std::string_view>& fields, const std::st
 			area.corners.push_back(segment.from);
 		area.corners.push_back(segment.to);
 	}
+	// The same item as the outline, which has the line for it.
+	area.item = Item(std::string(fields[1]) + ":" + std::string(fields[2]), std::string(fields[2]), std::string());
 	m_Maps.layers.back().areas.push_back(std::move(area));
 }
 
@@ -222,15 +277,44 @@ void Builder::AddCentreline(const std::string& airport, double length, Color col
 	}
 }
 
+void Builder::PutText(const std::string& group, const std::string& text, const GeoPoint& place, const std::string& style,
+	const std::string& color, const std::string& line)
+{
+	MapMark mark;
+	mark.color = Named(color, line);
+	const bool whole = style != "VRP";
+	mark.symbol = whole ? Symbol::None : Symbol::Vrp;
+	mark.style = style == "BOLD" ? TextStyle::Bold : TextStyle::Plain;
+	mark.position = place;
+	const std::size_t first = text.find_first_not_of("* ");
+	mark.text = whole ? text : first != std::string::npos ? text.substr(first, 1) : std::string();
+	const std::string key = TextKey(group, text, place);
+	mark.item = Item(key, WithPlace(m_Maps, text, place), key + ":" + style + ":" + color);
+	m_Maps.layers.back().marks.push_back(std::move(mark));
+}
+
+// One text. It is the nearest of its kind to where it was when the line was written.
+void Builder::AddText(const std::vector<std::string_view>& fields, const std::string& line)
+{
+	if (m_Sector == nullptr)
+		return;
+	const std::string group(fields[1]), wanted(fields[2]);
+	const GeoPoint place = { ToDouble(fields[3]), ToDouble(fields[4]) };
+	const std::pair<std::string, GeoPoint>* nearest = nullptr;
+	const auto found = m_Sector->freeText.find(group);
+	if (found != m_Sector->freeText.end())
+		for (const auto& text : found->second)
+			if (text.first == wanted && DistanceNm(place, text.second) < (nearest == nullptr ? MOVED_NM : DistanceNm(place, nearest->second)))
+				nearest = &text;
+	if (nearest == nullptr)
+		return Complain(wanted + " not in sector");
+	PutText(group, wanted, nearest->second, std::string(fields[5]), std::string(fields[6]), line);
+}
+
 void Builder::AddTexts(const std::vector<std::string_view>& fields, const std::string& line)
 {
 	if (m_Sector == nullptr)
 		return;
-	MapMark mark;
-	mark.color = Named(fields[3], line);
-	const bool whole = fields[2] != "VRP";
-	mark.symbol = whole ? Symbol::None : Symbol::Vrp;
-	mark.style = fields[2] == "BOLD" ? TextStyle::Bold : TextStyle::Plain;
 	bool found = false;
 	for (const auto& group : m_Sector->freeText)
 	{
@@ -238,27 +322,19 @@ void Builder::AddTexts(const std::vector<std::string_view>& fields, const std::s
 			continue;
 		found = true;
 		for (const auto& text : group.second)
-		{
-			if (DistanceNm(m_Maps.airfield, text.second) >= REACH_NM)
-				continue;
-			mark.position = text.second;
-			const std::size_t first = text.first.find_first_not_of("* ");
-			mark.text = whole ? text.first : first != std::string::npos ? text.first.substr(first, 1) : std::string();
-			m_Maps.layers.back().marks.push_back(mark);
-		}
+			if (IsInReach(m_Maps.airfield, text.second, text.second))
+				PutText(group.first, text.first, text.second, std::string(fields[2]), std::string(fields[3]), line);
 	}
 	if (!found)
 		Complain(std::string(fields[1]) + " not in sector");
 }
 
-void Builder::AddMap(const std::vector<std::string_view>& fields)
+void Builder::AddMap(const MapPlan& plan)
 {
 	VideoMap map;
-	map.number = ToInt(fields[1]);
-	map.name = std::string(fields[2]);
-	std::vector<std::string_view> names;
-	Split(fields[3], ',', names);
-	for (std::string_view name : names)
+	map.number = plan.number;
+	map.name = plan.name;
+	for (const std::string& name : plan.layers)
 	{
 		const auto layer = std::find_if(m_Maps.layers.begin(), m_Maps.layers.end(),
 			[&](const MapLayer& candidate) { return candidate.name == name; });
@@ -271,9 +347,32 @@ void Builder::AddMap(const std::vector<std::string_view>& fields)
 					map.approaches.push_back(i);
 		}
 		else
-			Complain("Map " + map.name + " has no layer " + std::string(name));
+			Complain("Map " + map.name + " has no layer " + name);
+	}
+	if (!plan.with.empty())
+	{
+		StartLayer(std::string());
+		map.layers.push_back(m_Maps.layers.size() - 1);
+		std::vector<std::string_view> fields;
+		for (const std::string& line : plan.with)
+		{
+			m_Given.clear();
+			Split(line, ':', fields);
+			if (fields[0] == "AREA")
+				Complain("Only in a layer: " + line);
+			else
+				Content(fields, line);
+			map.with.push_back(m_Given);
+		}
+	}
+	for (const std::string& key : plan.without)
+	{
+		const auto item = m_Items.find(key);
+		if (item != m_Items.end())
+			map.without.insert(item->second);
 	}
 	m_Maps.maps.push_back(std::move(map));
+	m_Maps.plans.push_back(plan);
 }
 
 void Builder::Header(const std::vector<std::string_view>& fields, const std::string& line)
@@ -304,12 +403,11 @@ void Builder::Header(const std::vector<std::string_view>& fields, const std::str
 	}
 	else if (kind == "QFE" && fields.size() == 2)
 		m_Maps.qfe = ToInt(fields[1]);
-	else if (kind == "MAP" && fields.size() == 4)
-		AddMap(fields);
+	else if ((kind == "MAP" && fields.size() == 4) || ((kind == "WITH" || kind == "WITHOUT" || kind == "NOMAP") && fields.size() > 1))
+		return;		// for ReadPlans
 	else if (kind == "LAYER" && (fields.size() == 2 || fields.size() == 3))
 	{
-		m_Maps.layers.emplace_back();
-		m_Maps.layers.back().name = std::string(fields[1]);
+		StartLayer(std::string(fields[1]));
 		if (fields.size() == 3)
 		{
 			const std::string runway(fields[2]);
@@ -331,13 +429,16 @@ void Builder::Content(const std::vector<std::string_view>& fields, const std::st
 		return;
 	}
 	std::vector<MapMark>& marks = m_Maps.layers.back().marks;
-	if (kind == "LINES" && fields.size() == 6)
+	if (kind == "TITLE" && fields.size() == 2)
+		m_Maps.layers.back().title = std::string(fields[1]);
+	else if (kind == "LINES" && fields.size() == 6)
 	{
 		MapLine pen;
 		pen.color = Named(fields[3], line);
 		pen.style = StyleOf(fields[4]);
 		pen.width = std::max(1, ToInt(fields[5], 1));
-		AddGroups(std::string(fields[1]), std::string(fields[2]), pen);
+		AddGroups(std::string(fields[1]), std::string(fields[2]), pen,
+			":" + std::string(fields[3]) + ":" + std::string(fields[4]) + ":" + std::string(fields[5]));
 	}
 	else if (kind == "PATH" && fields.size() >= 6)
 		AddPath(fields, line);
@@ -354,8 +455,10 @@ void Builder::Content(const std::vector<std::string_view>& fields, const std::st
 		if (fields.size() == 6)
 			mark.side = fields[5] == "ABOVE" ? TextSide::Above : fields[5] == "BELOW" ? TextSide::Below
 				: fields[5] == "BELOWLEFT" ? TextSide::BelowLeft : TextSide::Right;
-		if (Locate(mark.text, mark.position))
-			marks.push_back(std::move(mark));
+		if (!Locate(mark.text, mark.position))
+			return;
+		mark.item = Item("FIX:" + mark.text, mark.text, line);
+		marks.push_back(std::move(mark));
 	}
 	else if (kind == "MARK" && fields.size() == 6)
 	{
@@ -365,12 +468,21 @@ void Builder::Content(const std::vector<std::string_view>& fields, const std::st
 		mark.position = { ToDouble(fields[2]), ToDouble(fields[3]) };
 		mark.text = std::string(fields[4]);
 		mark.color = Named(fields[5], line);
+		const char* const what = mark.symbol == Symbol::Strip ? "strip" : mark.symbol == Symbol::Vrp ? "VRP" : mark.symbol == Symbol::Mast ? "mast" : "town";
+		mark.item = Item(line.substr(0, line.rfind(':')), WithPlace(m_Maps, (mark.text.empty() ? "" : mark.text + " ") + what, mark.position), line);
 		marks.push_back(std::move(mark));
 	}
 	else if (kind == "TEXTS" && fields.size() == 4)
 		AddTexts(fields, line);
+	else if (kind == "TEXT" && fields.size() == 7)
+		AddText(fields, line);
 	else if (kind == "CENTRELINE" && fields.size() == 4)
-		AddCentreline(std::string(fields[1]), ToDouble(fields[2], 10.0), Named(fields[3], line));
+	{
+		const std::string airport(fields[1]);
+		const std::size_t from = m_Maps.layers.back().lines.size();
+		AddCentreline(airport, ToDouble(fields[2], 10.0), Named(fields[3], line));
+		Claim(from, "CENTRELINE:" + airport, airport + " centreline", line);
+	}
 	else
 		Complain("Not understood: " + line);
 }
@@ -407,13 +519,88 @@ const VideoMap* MapSet::Find(int number) const
 	return nullptr;
 }
 
-std::shared_ptr<const MapSet> BuildMapSet(const std::string& definitions, const SectorData* sector)
+bool IsInReach(const GeoPoint& airfield, const GeoPoint& southWest, const GeoPoint& northEast)
 {
+	const GeoPoint nearest = { std::clamp(airfield.lat, southWest.lat, northEast.lat), std::clamp(airfield.lon, southWest.lon, northEast.lon) };
+	return DistanceNm(airfield, nearest) < MAP_REACH_NM;
+}
+
+std::string TextKey(const std::string& group, const std::string& text, const GeoPoint& place)
+{
+	char at[48];
+	std::snprintf(at, sizeof at, ":%.3f:%.3f", place.lat, place.lon);
+	return "TEXT:" + group + ":" + text + at;
+}
+
+std::string WithPlace(const MapSet& maps, const std::string& text, const GeoPoint& place)
+{
+	const int bearing = static_cast<int>(std::lround(WholeTurn(Bearing(maps.radar, place) + maps.variation)));
+	char at[48];
+	std::snprintf(at, sizeof at, "   %.1fnm %03d", DistanceNm(maps.radar, place), bearing == 0 ? 360 : bearing);
+	return text + at;
+}
+
+std::vector<MapPlan> ReadPlans(const std::string& definitions)
+{
+	std::vector<MapPlan> plans;
+	int number = 0;
+	const auto find = [&](int wanted)
+	{
+		return std::find_if(plans.begin(), plans.end(), [&](const MapPlan& plan) { return plan.number == wanted; });
+	};
+	LineReader lines(definitions);
+	std::string_view line;
+	std::vector<std::string_view> fields, names;
+	while (lines.Next(line))
+	{
+		while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
+			line.remove_suffix(1);
+		Split(line, ':', fields);
+		if (fields[0] == "MAP" && fields.size() == 4)
+		{
+			MapPlan plan;
+			plan.number = number = ToInt(fields[1]);
+			plan.name = std::string(fields[2]);
+			Split(fields[3], ',', names);
+			for (std::string_view name : names)
+				if (!name.empty())
+					plan.layers.push_back(std::string(name));
+			const auto before = find(number);
+			if (before != plans.end())
+				*before = std::move(plan);
+			else
+				plans.push_back(std::move(plan));
+		}
+		else if (fields[0] == "NOMAP" && fields.size() == 2 && find(ToInt(fields[1])) != plans.end())
+			plans.erase(find(ToInt(fields[1])));
+		else if (fields.size() > 1 && find(number) != plans.end())
+		{
+			if (fields[0] == "WITH")
+				find(number)->with.push_back(std::string(line.substr(5)));
+			else if (fields[0] == "WITHOUT")
+				find(number)->without.push_back(std::string(line.substr(8)));
+		}
+	}
+	return plans;
+}
+
+std::shared_ptr<const MapSet> BuildMapSet(const std::string& definitions, const std::vector<MapPlan>& plans, const SectorData* sector)
+{
+	static std::atomic<int> s_Serial;
 	std::shared_ptr<MapSet> maps = std::make_shared<MapSet>();
+	maps->serial = ++s_Serial;
 	if (sector != nullptr)
 		maps->variation = sector->variation;
-	Builder(*maps, sector).Read(definitions);
+	Builder builder(*maps, sector);
+	builder.Read(definitions);
+	for (const MapPlan& plan : plans)
+		builder.AddMap(plan);
 	return maps;
+}
+
+std::shared_ptr<const MapSet> BuildMapSet(const std::string& definitions, const SectorData* sector)
+{
+	return BuildMapSet(definitions, ReadPlans(definitions), sector);
 }
 
 } // namespace ESExeter

@@ -104,6 +104,8 @@
     <ClCompile Include="DirectionFinder.cpp" />
     <ClCompile Include="ESExeter.cpp" />
     <ClCompile Include="Label.cpp" />
+    <ClCompile Include="MapEdit.cpp" />
+    <ClCompile Include="MapEditor.cpp" />
     <ClCompile Include="MapSet.cpp" />
     <ClCompile Include="Metar.cpp" />
     <ClCompile Include="Painter.cpp" />
@@ -126,6 +128,8 @@
     <ClInclude Include="Geo.hpp" />
     <ClInclude Include="Label.hpp" />
     <ClInclude Include="Layout.hpp" />
+    <ClInclude Include="MapEdit.hpp" />
+    <ClInclude Include="MapEditor.hpp" />
     <ClInclude Include="MapSet.hpp" />
     <ClInclude Include="Metar.hpp" />
     <ClInclude Include="Painter.hpp" />

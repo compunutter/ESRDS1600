@@ -2,6 +2,7 @@
 
 #include "Alerts.hpp"
 #include "DirectionFinder.hpp"
+#include "MapEditor.hpp"
 #include "MapSet.hpp"
 #include "Traffic.hpp"
 
@@ -42,14 +43,29 @@ public:
 
 	void Forget(CExeterScreen* screen);
 
+	// Opens the map editor for this display.
+	void EditMaps(CExeterScreen& screen);
+
 private:
+	// The map file and the changes of the user to it.
+	struct Definitions
+	{
+		std::string text;
+		std::vector<ESExeter::MapPlan> originals, plans;
+		unsigned long long stamp = 0;	// of the file with the changes
+	};
+
 	struct Loaded
 	{
+		Definitions definitions;
+		std::shared_ptr<const ESExeter::SectorData> sector;
 		std::shared_ptr<const ESExeter::MapSet> maps;
-		bool sectorFound = false;
 		std::string message;		// for the user, when there is something to say
 	};
 
+	static Definitions ReadDefinitions();
+	void Take(const Loaded& loaded);
+	void ChangeMaps(const std::vector<ESExeter::MapPlan>& plans);
 	static void CALLBACK Tick(HWND window, UINT message, UINT_PTR timer, DWORD time);
 	void OnTick();
 	void LookUpRunways();
@@ -59,9 +75,12 @@ private:
 
 	std::vector<CExeterScreen*> m_Screens;
 	std::shared_ptr<const ESExeter::MapSet> m_Maps;
+	std::shared_ptr<const ESExeter::SectorData> m_Sector;		// null when there is no sector file
+	Definitions m_Definitions;		// that the maps were made from
 	std::future<Loaded> m_Loading;
 	bool m_LoadAgain = false;		// asked for while loading
-	bool m_SectorFound = false;
+	ESExeter::MapEditor m_Editor;
+	CExeterScreen* m_Edited = NULL;	// the display that the map editor was opened from
 	int m_MetarQnh = 0;
 	std::string m_MetarTime;
 	ESExeter::Wind m_Wind;

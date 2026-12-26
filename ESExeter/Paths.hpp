@@ -8,6 +8,8 @@ namespace ESExeter
 
 bool FileExists(const std::string& path);
 bool ReadWholeFile(const std::string& path, std::string& text);
+// The file is as it was when this fails. Without any text there will be no file.
+bool WriteWholeFile(const std::string& path, const std::string& text);
 unsigned long long FileStamp(const std::string& path);
 
 std::string DirectoryOf(const std::string& path);
