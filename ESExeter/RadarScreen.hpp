@@ -66,6 +66,7 @@ private:
 	void GiveOrder(const ESExeter::Request& request, POINT point);
 	void Popup(const std::string& callsign, int item, int function, POINT point);
 	void MoveView(const ESExeter::GeoPoint& centre, double range);
+	void FollowZoom(const ESExeter::Layout& layout, const ESExeter::View& view);
 
 	CESExeterPlugin& m_Plugin;
 	std::shared_ptr<const ESExeter::MapSet> m_Maps;
@@ -76,6 +77,8 @@ private:
 	ESExeter::CrossCursor m_Cursor;
 	ESExeter::Layout m_Layout;
 	ESExeter::View m_View;
+	ESExeter::GeoPoint m_Centre;		// to be put back in the middle of the map after a zoom
+	bool m_Zoomed = false;
 	POINT m_Pointer = {};
 	bool m_HasPointer = false;
 	std::string m_Under;

@@ -101,6 +101,10 @@ inline Layout MakeLayout(const RECT& screen, const Settings& settings = Settings
 		// Text that has grown taller needs more room to the side as well.
 		const int needed = static_cast<int>(height / 3.0 * scale);
 		layout.panel.right = area.left + std::min(width / 2, std::max(usual, needed));
+		// At 16:10 the panel hides so much of the display that its middle looks off centre. All of the
+		// range still fits beside the panel. On the whole of a wide screen the middle is that of the screen.
+		if (settings.monitor)
+			layout.map.left = layout.panel.right;
 		const double edge = (2.0 - scale) / 3.0;
 		layout.inset = part(layout.panel, 0.0, 0.0, 1.0, edge);
 		text = part(layout.panel, 0.0, edge, 1.0, 2.0 / 3.0);

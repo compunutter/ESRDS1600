@@ -72,7 +72,7 @@ CESExeterPlugin::CESExeterPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		"ESExeter",
-		"0.1.0",
+		"0.1.1",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Maps(BuildMapSet(MapDefinitions(), nullptr))

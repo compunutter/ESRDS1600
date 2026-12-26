@@ -194,14 +194,14 @@ The real one also has the setting of the runway lights at the top right, as `30%
 | Text edges | SHARP as on the real display, or SMOOTH |
 | Cursor | The arrow of Windows, or the four-armed cross of the real display |
 | Clutter | Stray echoes on the primary radar, as in the wide photograph. They mean nothing. Needs the primary radar, under **CHAN SELECT** |
-| Screen | 16:10 is the shape of the real monitor. On a wider screen the sides are then black, which is a good place for EuroScope's lists and for the weather displays |
+| Screen | 16:10 is the shape of the real monitor. On a wider screen the sides are then black, which is a good place for EuroScope's lists and for the weather displays. **CENTRE RADAR** puts the radar in the middle of the map beside the panel at 16:10, and in the middle of the screen at FULL |
 | Wind, Pressure, RVR | The weather displays |
 
 RESET puts back these twelve and the places of the weather displays, and nothing else. At 100 % the names on the map are a little larger than on the real display, where they are hard to read on a screen with fewer pixels.
 
 ### Made for VATSIM
 
-The real display has none of these: callsigns underlined when you are tracking the aircraft, a blinking callsign for a handoff to you, the selected aircraft in yellow, the menu for the selected aircraft, and the time of the METAR on the wind and pressure displays.
+The real display has none of these: callsigns underlined when you are tracking the aircraft, a blinking callsign for a handoff to you, the selected aircraft in yellow, the menu for the selected aircraft, and the time of the METAR on the wind and pressure displays. At 16:10 the radar is centred on the map beside the panel. In the photographs it is in the middle of the whole monitor, so that the panel touches the compass.
 
 Nor are these in the photographs: Berry Head CTA 2 east of the airway, with the area south of it, wherever the airway is shown, and the bases of all airspace within 150 nm of Exeter, on maps 4, 5 and 9. Both are from the sector file, which has the bases as free text. `FL105*` with an asterisk is airspace that is not always active. A base gives way to other names, so it may be a little above or below its place.
 

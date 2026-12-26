@@ -144,7 +144,17 @@ static void TestLayout()
 	settings.monitor = true;
 	const Layout narrow = MakeLayout({ 0, 0, 3440, 1333 }, settings), wide = MakeLayout({ 0, 0, 3440, 1333 });
 	CHECK(WidthOf(narrow.area) == 2133 && HeightOf(narrow.area) == 1333 && narrow.area.left == 653);
-	CHECK(narrow.Radius() == wide.Radius() && std::abs(narrow.Centre().x - wide.Centre().x) <= 1);
+	CHECK(narrow.Radius() == wide.Radius() && narrow.Centre().y == wide.Centre().y);
+	// Its centre is in the middle of what the panel leaves, and that of the whole screen in its own middle.
+	CHECK(wide.Centre().x == 1720);
+	for (int percent : { SMALLEST_PANEL_TEXT, 80, 100, LARGEST_PANEL_TEXT })
+	{
+		settings.panelText = percent;
+		const Layout layout = MakeLayout({ 0, 0, 3440, 1333 }, settings);
+		CHECK(std::abs((layout.Centre().x - layout.panel.right) - (layout.area.right - layout.Centre().x)) <= 1);
+		CHECK(layout.Radius() == wide.Radius() && layout.Centre().x - layout.Radius() >= layout.panel.right);
+	}
+	settings.panelText = 100;
 	const Layout low = MakeLayout({ 0, 0, 1000, 900 }, settings);
 	CHECK(WidthOf(low.area) == 1000 && HeightOf(low.area) == 625 && low.area.top == 137);
 }

@@ -475,6 +475,15 @@ bool Centred(const GeoPoint& place)
 	return std::abs(at.x - middle.x) <= 2 && std::abs(at.y - middle.y) <= 2;
 }
 
+// The place in the middle of the map.
+GeoPoint PlaceInMiddle()
+{
+	const RECT area = RadarArea();
+	const POINT middle = Panel().Centre();
+	return { g_World.middleLat - (middle.y - (area.top + area.bottom) / 2.0) / 60.0 / g_World.scale,
+		g_World.middleLon + (middle.x - (area.left + area.right) / 2.0) / NM_PER_LON / g_World.scale };
+}
+
 // Whether the symbol of an RNP fix is at that place on the screen.
 bool FixAtPixel(POINT at)
 {
@@ -747,14 +756,62 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(Find(1, "panel") != nullptr);
 	Cell(15);
 
-	// The shape of the real monitor: the same range in the same place, and nothing beside it.
+	// The shape of the real monitor: the same range around the same place, and nothing beside it.
+	const GeoPoint inMiddle = PlaceInMiddle();
 	Click(MiddleOf(Window().rows[8].more));
 	g_Looks.monitor = true;
 	CHECK(saved("ExeterMonitor") == "1" && std::fabs(Range() - shown) < 0.1);
 	CHECK(Find(1, "panel")->area.left == Panel().area.left && Panel().area.left > 100);
+	CHECK(Centred(inMiddle));
 	Save(folder + "\\adapter_monitor.bmp");
 	Click({ 20, 400 });
 	CHECK(LastLog() == "nothing there");
+
+	// The radar is put in the middle of what the panel leaves.
+	Cell(CURSOR_CONTROL);
+	Cell(4);
+	CHECK(Centred(head) && std::fabs(Range() - shown) < 0.1);
+	CHECK(std::abs((Panel().Centre().x - Panel().panel.right) - (Panel().area.right - Panel().Centre().x)) <= 1);
+	Save(folder + "\\adapter_monitor_centred.bmp");
+	// It stays there when EuroScope zooms, also twice at once.
+	const World centred = g_World;
+	g_World.scale /= 1.25;
+	Draw();
+	CHECK(!Centred(head));
+	Wait(500);
+	CHECK(Centred(head) && std::fabs(Range() - shown * 1.25) < 0.15);
+	for (int i = 0; i < 2; ++i)
+	{
+		g_World.scale *= 1.5;
+		Draw();
+	}
+	Wait(500);
+	CHECK(Centred(head) && std::fabs(Range() - shown * 1.25 / 2.25) < 0.15);
+	// The button counts when it is pressed right after a zoom.
+	g_World.middleLat += 0.1;
+	Draw();
+	g_World.scale /= 1.5;
+	Draw();
+	Cell(4);
+	Wait(500);
+	CHECK(Centred(head));
+	// A moved map stays moved, and so does one that is zoomed about the mouse and not the middle.
+	g_World.middleLat += 0.1;
+	Draw();
+	Wait(500);
+	CHECK(!Centred(head));
+	g_World.middleLat += 0.1;
+	g_World.scale *= 1.25;
+	const double middleLat = g_World.middleLat;
+	Draw();
+	Wait(500);
+	CHECK(std::fabs(g_World.middleLat - middleLat) < 1e-9);
+	g_World.middleLat = centred.middleLat;
+	g_World.middleLon = centred.middleLon;
+	g_World.scale = centred.scale;
+	Draw();
+	Wait(500);
+	Cell(15);
 
 	// On a tall screen larger text takes room from the map.
 	Click(MiddleOf(Window().rows[8].less));

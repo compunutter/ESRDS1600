@@ -115,6 +115,8 @@ void CExeterScreen::OnRefresh(HDC hDC, int Phase)
 		m_Console.SetMaps(m_Maps.get());
 	}
 	m_Console.SetArrivals(m_Plugin.Arrivals());
+	const Layout layout = m_Layout;
+	const View view = m_View;
 	m_Layout = CurrentLayout();
 	m_View = CurrentView();
 	// The first time EuroScope draws, it has not made room for the view yet.
@@ -125,7 +127,10 @@ void CExeterScreen::OnRefresh(HDC hDC, int Phase)
 	// The wheel and the keys of EuroScope change the range as well.
 	const double range = MeasureRange(m_View, m_Layout);
 	if (!m_NewDisplay && std::fabs(range - m_Console.settings.range) > 0.1)
+	{
 		m_Console.settings.range = std::round(range * 10.0) / 10.0;
+		FollowZoom(layout, view);
+	}
 
 	const Traffic& traffic = m_Plugin.CurrentTraffic();
 	const Status status = m_Plugin.CurrentStatus();
@@ -253,6 +258,8 @@ void CExeterScreen::OnTick()
 		m_NewDisplay = false;
 		MoveView(m_Maps->radar, m_Console.settings.range);
 	}
+	if (m_Zoomed)
+		MoveView(m_Centre, m_Console.settings.range);
 	FollowSelection();
 	FollowPointer();
 	StoreSettings(false);
@@ -578,6 +585,7 @@ void CExeterScreen::GiveOrder(const Request& request, POINT point)
 // it alone, whatever part of the window EuroScope takes it to be.
 void CExeterScreen::MoveView(const GeoPoint& centre, double range)
 {
+	m_Zoomed = false;
 	m_Layout = CurrentLayout();
 	m_View = CurrentView();
 	if (!m_View.IsValid() || range <= 0.0)
@@ -594,6 +602,22 @@ void CExeterScreen::MoveView(const GeoPoint& centre, double range)
 	}
 	SetDisplayArea(corners[0], corners[1]);
 	RequestRefresh();
+}
+
+// A zoom of EuroScope that leaves the middle of the screen where it is moves the middle of a map
+// that is beside it, as at 16:10. What was there before is then put back at the next tick.
+void CExeterScreen::FollowZoom(const Layout& layout, const View& view)
+{
+	const RECT& screen = m_Layout.screen;
+	const Point middle = { (screen.left + screen.right) / 2.0, (screen.top + screen.bottom) / 2.0 };
+	const POINT map = m_Layout.Centre();
+	if (m_Zoomed || !view.IsValid() || !EqualRect(&layout.map, &m_Layout.map) || std::hypot(map.x - middle.x, map.y - middle.y) < 2.0)
+		return;
+	const Point now = m_View.ToScreen(view.ToPlace(middle));
+	if (std::hypot(now.x - middle.x, now.y - middle.y) > 3.0)
+		return;		// about another place, such as the mouse
+	m_Centre = view.ToPlace({ static_cast<double>(map.x), static_cast<double>(map.y) });
+	m_Zoomed = true;
 }
 
 bool CExeterScreen::OnCompileCommand(const char* sCommandLine)
