@@ -42,6 +42,8 @@ A view of the type **Exeter Radar** is for Exeter, as it always was. One of the 
 
 The files of Exeter have the names they had before, so maps and views from version 0.2 work as they are.
 
+The map files of the four airports and the blank one are also with each [release](https://github.com/compunutter/ESExeter/releases), as examples. The plugin does not need them. While one is beside the DLL it is used instead of the one that is built in, and does not change when the plugin is updated.
+
 To make a display for another airport, copy [ESExeter_Blank.txt](ESExeter/ESExeter_Blank.txt) beside the DLL as `ESExeter_EGHH.txt`, with its own code, and change what is different. `{ICAO}` in the file stands for that code. The airport is then under **ENG > AIRPORT**.
 
 ### What is a guess at the other airports

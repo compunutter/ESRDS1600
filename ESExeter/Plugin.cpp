@@ -86,7 +86,7 @@ CESExeterPlugin::CESExeterPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		"ESExeter",
-		"0.2.1",
+		"0.3.0",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Editor({ [this](const std::vector<MapPlan>& plans) { ChangeMaps(plans); }, [this](int number) { if (m_Edited != NULL) m_Edited->ShowMap(number); } })
