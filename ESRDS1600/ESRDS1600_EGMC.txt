@@ -1,0 +1,172 @@
+; Video maps and colours of the Southend radar display (EGMC).
+;
+; This file is built into the plugin. To change something without a compiler, put a copy of it
+; beside ESRDS1600.dll and edit that. The lines are explained in README.md and in ESRDS1600_Maps.txt.
+;
+; The looks are from a photograph of the real display, taken in December 2019. The airspace is that of
+; today from the sector file. What was read off the photograph is right to about 1 nm only, as the
+; screen is seen from the side.
+
+NAME:Southend
+
+; ---- colours -----------------------------------------------------------------------------
+COLOUR:background:34:32:32
+COLOUR:panel:122:118:108
+COLOUR:panel_line:188:186:176
+COLOUR:panel_dim:150:146:134
+COLOUR:panel_text:240:238:228
+COLOUR:panel_data:255:244:96
+COLOUR:panel_value:240:238:228
+COLOUR:flag_on:236:232:220
+COLOUR:caution:255:176:64
+COLOUR:warning:255:92:84
+COLOUR:message_text:30:28:28
+COLOUR:page:112:112:108
+COLOUR:page_title:214:216:210
+COLOUR:page_line:206:206:200
+COLOUR:page_text:240:240:234
+COLOUR:page_value:255:244:96
+COLOUR:compass:214:204:96
+COLOUR:compass_text:226:218:130
+COLOUR:ring:112:112:108
+COLOUR:ssr:255:255:255
+COLOUR:vector:226:226:220
+COLOUR:paint:255:246:170
+COLOUR:paint_edge:230:206:96
+COLOUR:trail:214:210:170
+COLOUR:bearing:255:236:150
+COLOUR:df:255:255:255
+COLOUR:cursor:255:246:120
+
+COLOUR:coast:36:96:98
+COLOUR:airway:138:138:134
+COLOUR:cta:172:172:168
+COLOUR:base:128:132:140
+COLOUR:danger:206:52:66
+COLOUR:danger_active:146:36:48
+COLOUR:zone:142:142:138
+COLOUR:smaa:112:112:120
+COLOUR:centreline:198:198:190
+COLOUR:fix:224:224:218
+COLOUR:fix_minor:164:164:158
+COLOUR:approach:206:206:200
+COLOUR:place:164:164:158
+COLOUR:boundary:20:196:72
+COLOUR:water:24:112:138
+COLOUR:amber:176:128:52
+COLOUR:olive:98:108:56
+
+; ---- the site ----------------------------------------------------------------------------
+; The radar head is the Southend entry of the [RADAR] section in the UK .ese file.
+RADAR:51.56889:0.70056:60
+AIRFIELD:EGMC
+; With this the transition level is the one in the photograph, FL60 with 1019 hPa.
+TRANSITION:6000:0
+; The codes of the EGMC positions in the UK sector file.
+CODES:5050:5067
+CHANNEL:PRIMARY:Radar 1
+CHANNEL:SSR:Southend Selex
+RINGS:DOT:PLAIN
+
+; What a new display has, as in the photograph: only the status in the corner, the Mode S page and no
+; compass. The primary radar was off that day, but is on here.
+SET:Panel:2
+SET:Inset:5
+SET:Compass:0
+SET:Range:20
+SET:Rings:10
+SET:Map:1
+
+; ---- layers ------------------------------------------------------------------------------
+LAYER:coast
+TITLE:Coastline
+LINES:GEO:Coastline (Medium Detail) GB Main Coastline:coast:SOLID:1
+
+; Hanningfield and Abberton, which are filled in the photograph.
+LAYER:water
+TITLE:Reservoirs
+SHAPE:water:100:Hanningfield:51.6616,0.4818:51.6660,0.5044:51.6587,0.5249:51.6448,0.4924
+SHAPE:water:100:Abberton:51.8159,0.8175:51.8191,0.8482:51.8259,0.8523:51.8282,0.8944:51.8216,0.8951:51.8066,0.8565:51.8156,0.8486:51.8099,0.8300
+
+LAYER:cta
+TITLE:Southend CTA
+LINES:AIRSPACE:EGMC Southend CTA:cta:SOLID:1
+CIRCLE:zone:SOLID:1:Southend ATZ:51.57028,0.69333:2.5
+
+LAYER:airspace
+TITLE:London TMA and other airspace
+LINES:AIRSPACE:London TMA:airway:SOLID:1
+LINES:AIRSPACE:Clacton CTA:airway:SOLID:1
+LINES:AIRSPACE:EGSS London Stansted CTA:airway:SOLID:1
+LINES:AIRSPACE:EGLC London City CTA:airway:SOLID:1
+
+LAYER:zones
+TITLE:Aerodrome traffic zones
+LINES:AIRSPACE:EGTO Rochester ATZ:zone:SOLID:1
+LINES:AIRSPACE:EGSG Stapleford ATZ:zone:SOLID:1
+LINES:AIRSPACE:EGSR Earls Colne ATZ:zone:SOLID:1
+LINES:AIRSPACE:EGSL Andrewsfield ATZ/LFA:zone:SOLID:1
+LINES:AIRSPACE:EGKH Lashenden ATZ:zone:SOLID:1
+FIX:EGMC:fix:FIELD:NONE
+FIX:EGTO:fix_minor:FIELD:NONE
+FIX:EGSG:fix_minor:FIELD:NONE
+FIX:EGSR:fix_minor:FIELD:NONE
+FIX:EGSL:fix_minor:FIELD:NONE
+
+; The green line in the west of the photograph. It is not known what it is.
+LAYER:boundary
+TITLE:Green line in the west
+PATH:boundary:SOLID:2:North-west:51.8948,-0.0092:51.8383,0.0346:51.7925,0.1040:51.7661,0.2071:51.7021,0.0988:51.5618,-0.0357
+PATH:boundary:SOLID:2:West:51.6327,-0.2072:51.6336,-0.0863:51.5618,-0.0357:51.5082,-0.0252:51.4620,-0.0261
+
+; The two filled areas east of the airfield in the photograph. It is not known what they are, so they
+; are on a map of their own.
+LAYER:eastern
+TITLE:Filled areas in the east
+SHAPE:amber:62:Amber area:51.7914,0.9086:51.8004,0.9414:51.6243,1.1328:51.5743,1.0123:51.5653,1.0123:51.5584,0.9896:51.5883,0.9205:51.6452,0.8890:51.6904,0.8657:51.7079,0.9345:51.7431,0.9134
+SHAPE:olive:62:Olive area:51.7678,0.8331:51.7914,0.9086:51.7431,0.9134:51.7079,0.9345:51.6904,0.8657:51.6452,0.8890:51.5883,0.9205:51.5584,0.9896:51.4920,0.8351:51.5601,0.8336:51.6669,0.7733:51.6768,0.8092:51.7338,0.8401
+
+LAYER:danger
+TITLE:Danger areas
+LINES:AIRSPACE:EGD136:danger:SOLID:1
+LINES:AIRSPACE:EGD138*:danger:SOLID:1
+LINES:AIRSPACE:EGD139:danger:SOLID:1
+LINES:AIRSPACE:EGR1*:danger:SOLID:1
+
+LAYER:bases
+TITLE:Airspace bases
+TEXTS:*Airspace Bases*:PLAIN:base
+
+LAYER:centreline
+TITLE:Southend centreline
+CENTRELINE:EGMC:10:centreline:5
+
+LAYER:fixes
+TITLE:Fixes
+FIX:EVNAS:fix:OPEN:PLAIN
+FIX:ATPEV:fix:OPEN:PLAIN
+FIX:EKNIV:fix:OPEN:PLAIN
+FIX:TANET:fix:OPEN:PLAIN
+FIX:RAVSA:fix:OPEN:PLAIN
+FIX:NEPNA:fix:OPEN:PLAIN
+FIX:UNSAD:fix:OPEN:PLAIN
+FIX:SABER:fix:OPEN:PLAIN
+FIX:LIVSU:fix:OPEN:PLAIN
+FIX:BRASO:fix:OPEN:PLAIN
+FIX:BRAIN:fix:OPEN:PLAIN
+FIX:GEGMU:fix:OPEN:PLAIN
+FIX:TRIPO:fix:OPEN:PLAIN
+FIX:ALKIN:fix:OPEN:PLAIN
+FIX:NONVA:fix:OPEN:PLAIN
+FIX:SND:fix:NDB:NONE
+
+LAYER:places
+TITLE:VRPs
+TEXTS:EGMC VRPs:VRP:place
+
+; ---- maps --------------------------------------------------------------------------------
+; The numbers and the names are not from the real display.
+MAP:1:SOUTHEND:coast,water,cta,airspace,zones,boundary,danger,centreline,fixes
+MAP:2:SOUTHEND PLUS:coast,water,cta,airspace,zones,boundary,danger,bases,centreline,fixes,places
+MAP:3:AS PHOTOGRAPHED:coast,water,cta,airspace,zones,boundary,eastern,danger,centreline,fixes
+MAP:4:CTA ONLY:coast,cta,centreline

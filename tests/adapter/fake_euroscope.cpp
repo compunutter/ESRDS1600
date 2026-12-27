@@ -1,15 +1,15 @@
 #include <algorithm>
 // A stand-in for EuroScope that the finished plugin is run in: just enough of its interface to
 // open a display, move the aircraft, click and save.
-//   run <ESExeter.dll> <sector file> <folder for pictures> [display|maps]
+//   run <ESRDS1600.dll> <sector file> <folder for pictures> [display|maps]
 #include <windows.h>
 #include <commctrl.h>
 
 #include "EuroScopePlugIn.h"		// a copy that exports instead of imports, made by build.ps1
 
-#include "../../ESExeter/Geo.hpp"
-#include "../../ESExeter/Layout.hpp"
-#include "../../ESExeter/SettingsWindow.hpp"
+#include "../../ESRDS1600/Geo.hpp"
+#include "../../ESRDS1600/Layout.hpp"
+#include "../../ESRDS1600/SettingsWindow.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-using ESExeter::GeoPoint;
+using ESRDS1600::GeoPoint;
 
 namespace
 {
@@ -158,7 +158,7 @@ const char* CController::GetPositionId(void) const { return "TEN"; }
 CPlugIn::CPlugIn(int CompatibilityCode, const char* sPlugInName, const char*, const char*, const char*) : m_pPluginData(NULL)
 {
 	CHECK(CompatibilityCode == COMPATIBILITY_CODE);
-	CHECK(std::string(sPlugInName) == "ESExeter");
+	CHECK(std::string(sPlugInName) == "ESRDS1600");
 }
 CPlugIn::~CPlugIn(void) {}
 void CPlugIn::RegisterDisplayType(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated)
@@ -338,9 +338,9 @@ void SaveWindow(HWND window, const std::string& path)
 	DeleteDC(context);
 }
 
-ESExeter::Settings g_Looks;		// as the display should have them
+ESRDS1600::Settings g_Looks;		// as the display should have them
 bool g_Menu = false;			// whether the menu is open, where it can be closed
-ESExeter::Layout Panel() { return ESExeter::MakeLayout(RadarArea(), g_Looks, g_Menu); }
+ESRDS1600::Layout Panel() { return ESRDS1600::MakeLayout(RadarArea(), g_Looks, g_Menu); }
 
 POINT MiddleOf(const RECT& area) { return { (area.left + area.right) / 2, (area.top + area.bottom) / 2 }; }
 
@@ -490,7 +490,7 @@ HWND Editor()
 	{
 		char name[64] = "";
 		GetClassNameA(window, name, sizeof name);
-		if (std::strcmp(name, "ESExeterMapEditor") == 0)
+		if (std::strcmp(name, "ESRDS1600MapEditor") == 0)
 			*reinterpret_cast<HWND*>(result) = window;
 		return TRUE;
 	}, reinterpret_cast<LPARAM>(&found));
@@ -589,9 +589,9 @@ DWORD g_MessageAt = 0;
 DWORD WINAPI MessagePosition() { return g_MessageAt; }
 
 // The settings window, from where the plugin has put its title.
-ESExeter::SettingsWindow::Place Window()
+ESRDS1600::SettingsWindow::Place Window()
 {
-	ESExeter::SettingsWindow window;
+	ESRDS1600::SettingsWindow window;
 	const Object* const title = Find(6, "settings title");
 	CHECK(title != nullptr);
 	if (title != nullptr)
@@ -644,7 +644,7 @@ bool FixAt(const GeoPoint& place, bool inset = false)
 	const RECT area = Panel().inset;
 	const GeoPoint field = { 50.734167, -3.413889 };
 	const double pixels = std::min(area.right - area.left, area.bottom - area.top) / 2.0 / 20.0;
-	const double bearing = ESExeter::Bearing(field, place) * 3.14159265358979 / 180.0, distance = ESExeter::DistanceNm(field, place) * pixels;
+	const double bearing = ESRDS1600::Bearing(field, place) * 3.14159265358979 / 180.0, distance = ESRDS1600::DistanceNm(field, place) * pixels;
 	return FixAtPixel({ std::lround((area.left + area.right) / 2.0 + distance * std::sin(bearing)),
 		std::lround((area.top + area.bottom) / 2.0 - distance * std::cos(bearing)) });
 }
@@ -656,9 +656,9 @@ void Add(const char* callsign, const char* squawk, double bearing, double distan
 	Aircraft aircraft;
 	aircraft.callsign = callsign;
 	aircraft.squawk = squawk;
-	const GeoPoint place = ESExeter::Destination({ 50.734167, -3.413889 }, bearing, distance);
+	const GeoPoint place = ESRDS1600::Destination({ 50.734167, -3.413889 }, bearing, distance);
 	for (int i = 0; i < 9; ++i)
-		aircraft.places.push_back(ESExeter::Destination(place, track + 180.0, speed * 5.0 * i / 3600.0));
+		aircraft.places.push_back(ESRDS1600::Destination(place, track + 180.0, speed * 5.0 * i / 3600.0));
 	aircraft.track = track;
 	aircraft.speed = speed;
 	aircraft.level = level;
@@ -921,7 +921,7 @@ void TestDisplay(const std::string& folder, const GeoPoint& head)
 	Draw();
 
 	Click(MiddleOf(Window().reset));
-	g_Looks = ESExeter::Settings();
+	g_Looks = ESRDS1600::Settings();
 	CHECK(saved("ExeterPanelText") == "100" && saved("ExeterMapText") == "100" && saved("ExeterMonitor") == "0");
 	Click(MiddleOf(Window().close));
 	CHECK(Find(5, "settings") == nullptr && Find(6, "settings title") == nullptr);
@@ -1545,7 +1545,7 @@ void Close(EuroScopePlugIn::CRadarScreen* screen)
 void TestAirports(const std::string& folder, const GeoPoint& head)
 {
 	const GeoPoint yeovilton = { 51.008269, -2.645494 }, southend = { 51.56889, 0.70056 }, teesside = { 54.51167, -1.41167 }, bournemouth = { 50.78, -1.8425 };
-	const auto is = [](double lat, double lon, const GeoPoint& place) { return ESExeter::DistanceNm({ lat, lon }, place) < 0.5; };
+	const auto is = [](double lat, double lon, const GeoPoint& place) { return ESRDS1600::DistanceNm({ lat, lon }, place) < 0.5; };
 	const auto middleIs = [&](const GeoPoint& place) { const GeoPoint middle = PlaceInMiddle(); return is(middle.lat, middle.lon, place); };
 	// The view moves with the next picture.
 	const auto goTo = [](const char* airport)
@@ -1554,10 +1554,10 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 		Wait(400);
 		return known;
 	};
-	const ESExeter::Settings exeter;
-	ESExeter::Settings box;
-	box.panel = ESExeter::PanelPlace::Box;
-	box.insetPlace = ESExeter::InsetPlace::ModeS;
+	const ESRDS1600::Settings exeter;
+	ESRDS1600::Settings box;
+	box.panel = ESRDS1600::PanelPlace::Box;
+	box.insetPlace = ESRDS1600::InsetPlace::ModeS;
 
 	// A new display is for the airport that the profile is named after, once the sector file is read.
 	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
@@ -1581,7 +1581,7 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 	Save(folder + "\\airport_egdy.bmp");
 
 	// The menu opens and closes with a click on the status. Without it the map is there.
-	const RECT menu = ESExeter::MakeLayout(RadarArea(), box, true).menu;
+	const RECT menu = ESRDS1600::MakeLayout(RadarArea(), box, true).menu;
 	Object hit;
 	const std::size_t clicks = g_World.log.size();
 	CHECK(!Hit(MiddleOf(menu), hit) && g_World.log.size() == clicks + 1);
@@ -1606,7 +1606,7 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 
 	// By the command, which takes small letters too.
 	g_Looks = exeter;
-	g_Looks.panel = ESExeter::PanelPlace::Right;
+	g_Looks.panel = ESRDS1600::PanelPlace::Right;
 	CHECK(goTo("egnv") && middleIs(teesside) && std::fabs(Range() - 40.0) < 0.15);
 	CHECK(saved("ExeterAirport") == "EGNV" && saved("ExeterPanel") == "1" && saved("ExeterCompass") == "1");
 	Save(folder + "\\airport_egnv.bmp");
@@ -1626,12 +1626,12 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 	g_World.messages.clear();
 
 	// One that the user has made a file for, beside the plugin.
-	const std::string own = folder + "\\ESExeter_EGHI.txt";
+	const std::string own = folder + "\\ESRDS1600_EGHI.txt";
 	std::ofstream(own, std::ios::binary) << "NAME:Solent\nRADAR:50.95:-1.35:60\nAIRFIELD:{ICAO}\nSET:Range:25\nLAYER:line\nCENTRELINE:{ICAO}:10:line\nMAP:1:ONE:line\n";
 	CHECK(goTo("EGHI") && middleIs({ 50.95, -1.35 }) && std::fabs(Range() - 25.0) < 0.1);
 
 	// The map editor has the maps of the airport, and a file for each.
-	const std::string mine = folder + "\\ESExeter_EGDY_MyMaps.txt", exeters = folder + "\\ESExeter_MyMaps.txt";
+	const std::string mine = folder + "\\ESRDS1600_EGDY_MyMaps.txt", exeters = folder + "\\ESRDS1600_MyMaps.txt";
 	DeleteFileA(mine.c_str());
 	g_Looks = box;
 	CHECK(goTo("EGDY") && middleIs(yeovilton));
@@ -1700,11 +1700,11 @@ void Unload(HMODULE module)
 	exit();
 	CHECK(GetTickCount64() - start < 1000);
 	CHECK(FreeLibrary(module));
-	CHECK(GetModuleHandleA("ESExeter.dll") == NULL);
+	CHECK(GetModuleHandleA("ESRDS1600.dll") == NULL);
 	Wait(500);
 	CHECK(Editor() == NULL);
 	WNDCLASSA kind;
-	CHECK(!GetClassInfoA(module, "ESExeterMapEditor", &kind));
+	CHECK(!GetClassInfoA(module, "ESRDS1600MapEditor", &kind));
 }
 
 // Where the sector file comes from, and what the user is told of it.
@@ -1746,13 +1746,13 @@ void TestSector(const std::string& profile, const std::string& sector)
 extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 {
 	if (count < 4)
-		return std::puts("run <ESExeter.dll> <sector file> <folder for pictures> [display|more|maps|airports]"), 2;
+		return std::puts("run <ESRDS1600.dll> <sector file> <folder for pictures> [display|more|maps|airports]"), 2;
 	const std::string folder = arguments[3], part = count > 4 ? arguments[4] : "";
 
 	// A profile that names the sector file, for the plugin to find.
 	const std::string profile = folder + (part == "airports" ? "\\EGDY_RDS1600.prf" : "\\adapter_test.prf");
 	std::ofstream(profile, std::ios::binary) << "Settings\tsector\t" << arguments[2] << "\r\n";
-	SetEnvironmentVariableA("ESEXETER_PROFILE", profile.c_str());
+	SetEnvironmentVariableA("ESRDS1600_PROFILE", profile.c_str());
 
 	const HDC screen = GetDC(NULL);
 	BITMAPINFO info = {};
@@ -1771,9 +1771,16 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	g_World.aircraft[1].state = EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED;
 
 	// A copy, as the map editor writes beside the plugin.
-	const std::string copy = folder + "\\ESExeter.dll", mine = folder + "\\ESExeter_MyMaps.txt";
+	const std::string copy = folder + "\\ESRDS1600.dll", mine = folder + "\\ESRDS1600_MyMaps.txt";
 	DeleteFileA(mine.c_str());
 	CHECK(CopyFileA(arguments[1], copy.c_str(), FALSE));
+	// Files from when the plugin was called ESExeter: one alone, and one that is there with the new name too.
+	const std::string oldFile = folder + "\\ESExeter_EGPC_MyMaps.txt", newFile = folder + "\\ESRDS1600_EGPC_MyMaps.txt";
+	const std::string oldBoth = folder + "\\ESExeter_EGPD.txt", newBoth = folder + "\\ESRDS1600_EGPD.txt";
+	DeleteFileA(newFile.c_str());
+	std::ofstream(oldFile, std::ios::binary) << "moved";
+	std::ofstream(oldBoth, std::ios::binary) << "old";
+	std::ofstream(newBoth, std::ios::binary) << "new";
 	const HMODULE module = LoadLibraryA(copy.c_str());
 	CHECK(module != NULL);
 	if (module == NULL)
@@ -1785,6 +1792,10 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(init != NULL && GetProcAddress(module, "EuroScopePlugInExit") != NULL);
 	init(&g_World.plugin);
 	CHECK(g_World.plugin != nullptr);
+	CHECK(Has(newFile, "moved") && GetFileAttributesA(oldFile.c_str()) == INVALID_FILE_ATTRIBUTES);
+	CHECK(Has(newBoth, "new") && Has(oldBoth, "old"));
+	for (const std::string& file : { oldFile, newFile, oldBoth, newBoth })
+		DeleteFileA(file.c_str());
 	const std::vector<bool> flags = { false, true, true, true };
 	CHECK(g_World.displays.size() == 2 && g_World.displays["Exeter Radar"] == flags && g_World.displays["RDS1600 Radar"] == flags);
 	CHECK(g_World.plugin->OnRadarScreenCreated("Something else", true, true, true, true) == NULL);

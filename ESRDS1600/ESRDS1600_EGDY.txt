@@ -1,0 +1,217 @@
+; Video maps and colours of the Yeovilton radar display (EGDY).
+;
+; This file is built into the plugin. To change something without a compiler, put a copy of it
+; beside ESRDS1600.dll and edit that. The lines are explained in README.md and in ESRDS1600_Maps.txt.
+;
+; It is made after one photograph of the real display, taken in May 2024. The positions were read off
+; the photograph after fitting it to 21 points of known position, and are right to about 0.2 nm. What
+; the sector file has was taken from there instead.
+
+NAME:Yeovilton
+
+; ---- colours -----------------------------------------------------------------------------
+; From the photograph, a little darker, as the room is reflected in the screen.
+COLOUR:background:84:140:142
+COLOUR:panel:78:132:136
+COLOUR:panel_line:38:66:84
+COLOUR:panel_dim:104:160:160
+COLOUR:panel_text:238:248:244
+COLOUR:panel_data:206:240:112
+COLOUR:panel_value:238:248:244
+COLOUR:flag_on:176:216:150
+COLOUR:caution:240:136:62
+COLOUR:warning:236:74:60
+COLOUR:message_text:30:36:40
+COLOUR:page:108:192:188
+COLOUR:page_title:212:246:234
+COLOUR:page_line:36:84:104
+COLOUR:page_text:240:252:248
+COLOUR:page_value:30:52:66
+COLOUR:compass:226:240:238
+COLOUR:compass_text:226:240:238
+COLOUR:ring:30:52:60
+COLOUR:ssr:255:255:255
+COLOUR:vector:240:248:246
+COLOUR:paint:255:236:140
+COLOUR:paint_edge:236:206:84
+COLOUR:trail:232:222:130
+COLOUR:bearing:255:236:150
+COLOUR:df:255:255:255
+COLOUR:cursor:120:240:255
+
+COLOUR:coast:34:58:66
+COLOUR:airway:214:236:240
+COLOUR:cta:214:236:240
+COLOUR:controlled:150:206:226
+COLOUR:base:58:92:100
+COLOUR:danger:150:96:100
+COLOUR:danger_active:142:80:88
+COLOUR:zone:12:26:32
+COLOUR:smaa:24:44:54
+COLOUR:chart_text:16:34:70
+COLOUR:centreline:232:244:242
+COLOUR:fix:150:246:238
+COLOUR:fix_minor:150:226:220
+COLOUR:approach:150:246:238
+COLOUR:place:150:246:238
+
+; ---- the site ----------------------------------------------------------------------------
+; The sector file has no radar head for Yeovilton. In the photograph the rings are about the airfield.
+RADAR:EGDY:60
+AIRFIELD:EGDY
+RUNWAY:08
+TRANSITION:3000:1000
+; The codes of the EGDY positions in the UK sector file.
+CODES:0201:0257
+; The names cannot be read in the photograph. These are guesses.
+CHANNEL:PRIMARY:Radar 1
+CHANNEL:SSR:Yeovilton
+RINGS:DASH:NUMBERED
+
+; What a new display has, as in the photograph: only the status in the corner, the Mode S page, no
+; compass, and codes in place of callsigns.
+SET:Panel:2
+SET:Inset:5
+SET:Compass:0
+SET:Range:20
+SET:Rings:10
+SET:Map:1
+SET:CCS:0
+SET:DangerAreas:65535
+
+; ---- layers ------------------------------------------------------------------------------
+LAYER:coast
+TITLE:Coastline
+LINES:GEO:Coastline (Medium Detail) GB Main Coastline:coast:SOLID:1
+
+; All of them filled as one, so that it is not lighter where one is above another.
+LAYER:airspace
+TITLE:Controlled airspace
+FILL:AIRSPACE:Cotswold CTA|Severn CTA|EGGD Bristol CTA|EGFF Cardiff CTA|Berry Head CTA|West CTA|Southern CTA|Portsmouth CTA|Solent CTA|EGHH Bournemouth CTR:controlled:50
+LINES:AIRSPACE:Cotswold CTA:cta:DOT:1
+LINES:AIRSPACE:Severn CTA:cta:DOT:1
+LINES:AIRSPACE:EGGD Bristol CTA:cta:DOT:1
+LINES:AIRSPACE:EGFF Cardiff CTA:cta:DOT:1
+LINES:AIRSPACE:Berry Head CTA:cta:DOT:1
+LINES:AIRSPACE:West CTA:cta:DOT:1
+LINES:AIRSPACE:Southern CTA:cta:DOT:1
+LINES:AIRSPACE:Portsmouth CTA:cta:DOT:1
+LINES:AIRSPACE:Solent CTA:cta:DOT:1
+LINES:AIRSPACE:EGHH Bournemouth CTR:cta:DOT:1
+
+LAYER:conditional
+TITLE:Conditional airspace
+LINES:AIRSPACE:Berry Head CTA (Conditional):cta:DOT:1
+LINES:AIRSPACE:Portsmouth CTA (Conditional):cta:DOT:1
+
+LAYER:bases
+TITLE:Airspace bases
+TEXTS:*Airspace Bases*:PLAIN:base
+
+; Which are filled is chosen under MAPS, DANGER AREAS. All are at first.
+LAYER:danger
+TITLE:Danger areas
+AREA:AIRSPACE:EGD012:danger_active:D012:45
+AREA:AIRSPACE:EGD013:danger_active:D013:45
+AREA:AIRSPACE:EGD014:danger_active:D014:45
+AREA:AIRSPACE:EGD015:danger_active:D015:45
+AREA:AIRSPACE:EGD017:danger_active:D017:45
+AREA:AIRSPACE:EGD021:danger_active:D021:45
+AREA:AIRSPACE:EGD023:danger_active:D023:45
+AREA:AIRSPACE:EGD026:danger_active:D026:45
+AREA:AIRSPACE:EGD123:danger_active:D123:45
+AREA:AIRSPACE:EGD124:danger_active:D124:45
+AREA:AIRSPACE:EGD125:danger_active:D125:45
+AREA:AIRSPACE:EGD126:danger_active:D126:45
+AREA:AIRSPACE:EGD128:danger_active:D128:45
+AREA:AIRSPACE:EGR153:danger_active:R153:45
+; Most of this one is behind the Mode S page in the photograph. It is no longer in the sector file.
+DISC:danger_active:45:Bridgwater Bay:51.2258,-3.2219:5
+
+LAYER:dangeredges
+TITLE:Danger area outlines
+LINES:AIRSPACE:EGD0*:danger:SOLID:1
+LINES:AIRSPACE:EGD1*:danger:SOLID:1
+LINES:AIRSPACE:EGR1*:danger:SOLID:1
+
+; Dark, and darker where two are above each other.
+LAYER:zones
+TITLE:Aerodrome zones
+FILL:AIRSPACE:EGDY Yeovilton MATZ:zone:30
+FILL:AIRSPACE:EGDI Merryfield MATZ:zone:34
+FILL:AIRSPACE:EGHG Westland ATZ:zone:38
+FILL:AIRSPACE:EGTU Dunkeswell ATZ:zone:38
+FILL:AIRSPACE:EGHA Compton ATZ:zone:38
+FILL:AIRSPACE:EGDM Boscombe Down MATZ:zone:30
+; Two discs that the sector file does not have. The first is where the gliding site The Park is.
+DISC:zone:38:The Park:51.1284,-2.2455:2
+DISC:zone:38:Near Longleat:51.1882,-2.2675:0.67
+
+LAYER:fields
+TITLE:Aerodromes and fixes
+FIX:EGHG:fix:FIELD:NONE
+FIX:EGHA:fix:FIELD:NONE
+FIX:EGTU:fix:FIELD:NONE
+FIX:EGHS:fix:FIELD:NONE
+FIX:EGDK:fix:FIELD:NONE
+FIX:BRIPO:fix:OPEN:NONE
+FIX:GIBSO:fix:OPEN:NONE
+RUNWAYS:EGDI:fix
+; Two marks of which it is not known what they are.
+MARK:VRP:51.2902:-2.4653::fix
+MARK:VRP:51.0036:-3.1216::fix
+
+LAYER:fixnames
+TITLE:Fixes with names
+FIX:EXMOR:fix:OPEN:PLAIN
+FIX:BRIPO:fix:OPEN:PLAIN
+FIX:GIBSO:fix:OPEN:PLAIN
+FIX:LUFMA:fix:OPEN:PLAIN
+FIX:ADKIK:fix:OPEN:PLAIN
+FIX:OTMET:fix:OPEN:PLAIN
+FIX:VLN:fix:OPEN:PLAIN
+FIX:BRI:fix:OPEN:PLAIN
+
+LAYER:centreline
+TITLE:Yeovilton centrelines
+CENTRELINE:EGDY:10:centreline:5
+
+; The minimum altitudes, as on the photograph. The one in the sector file is of another year. A
+; further number on the left edge of the photograph cannot be read.
+LAYER:smaa
+TITLE:Minimum altitudes
+CIRCLE:smaa:SOLID:1:8 nm north-east:51.0083,-2.6455:8:60.5:146
+CIRCLE:smaa:SOLID:1:6.4 nm south:51.0083,-2.6455:6.4:146:237
+CIRCLE:smaa:SOLID:1:8 nm west:51.0083,-2.6455:8:237:25.5
+CIRCLE:smaa:SOLID:1:6.4 nm north-east:51.0083,-2.6455:6.4:25.5:60.5
+PATH:smaa:SOLID:1:Step at 026:51.1045,-2.5724:51.1285,-2.5541
+PATH:smaa:SOLID:1:Step at 061:51.0607,-2.4979:51.0738,-2.4609
+PATH:smaa:SOLID:1:Step at 146:50.9199,-2.5509:50.8978,-2.5274
+PATH:smaa:SOLID:1:Step at 237:50.9502,-2.7874:50.9356,-2.8228
+CIRCLE:smaa:SOLID:1:15 nm west:51.0083,-2.6455:15:227:300
+PATH:smaa:SOLID:1:Edge at 300:51.1327,-2.9903:51.1822,-3.1287
+PATH:smaa:SOLID:1:Edge at 227:50.8376,-2.9348:50.6776,-3.2030
+CIRCLE:smaa:SOLID:1:Obstacle 2000:51.2375,-2.6254:3
+CIRCLE:smaa:SOLID:1:Obstacle 2300:51.2043,-2.4667:3:48:226
+CIRCLE:smaa:SOLID:1:Obstacle 2200:50.8490,-2.3203:3
+CIRCLE:smaa:SOLID:1:Between 2000 and 2300:51.2269,-2.5462:3.6:168:226
+CIRCLE:smaa:SOLID:1:North-west lobe:51.3074,-2.7259:3.14:170:20
+PATH:smaa:SOLID:1:Edge of the lobe:51.2549,-2.7118:51.2402,-2.7044
+PATH:smaa:SOLID:1:North-east edge:51.3448,-2.6519:51.2905,-2.5271:51.2511,-2.4337:51.2377,-2.4049
+MARK:LARGE:51.0721:-2.7366:1800:chart_text
+MARK:LARGE:51.2353:-2.6277:2000:chart_text
+MARK:LARGE:51.2003:-2.4706:2300:chart_text
+MARK:LARGE:50.9318:-2.3429:2100:chart_text
+MARK:LARGE:50.8480:-2.3159:2200:chart_text
+
+; The white line round the area in the photograph. It is not known what it is called.
+LAYER:area
+TITLE:Yeovilton area
+PATH:cta:SOLID:1:Edge of the area:51.1511,-3.0497:51.1998,-2.8462:51.1990,-2.2357:50.7312,-2.2312:50.7316,-3.0515:51.1511,-3.0497
+
+; ---- maps --------------------------------------------------------------------------------
+; The first is the photograph. The others are not from the real display.
+MAP:1:YEOVILTON:coast,airspace,danger,zones,area,smaa,centreline,fields
+MAP:2:YEOVILTON PLUS:coast,airspace,conditional,danger,dangeredges,zones,area,smaa,bases,centreline,fields,fixnames
+MAP:3:NO ALTITUDES:coast,airspace,danger,zones,area,centreline,fields
+MAP:4:ZONES ONLY:coast,zones,centreline,fields

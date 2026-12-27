@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>16.0</VCProjectVersion>
+    <ProjectGuid>{1FE3B3BA-F768-4309-8787-58AD98165E70}</ProjectGuid>
+    <RootNamespace>ESRDS1600</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <Keyword>Win32Proj</Keyword>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+    <UseOfMfc>false</UseOfMfc>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>MultiByte</CharacterSet>
+    <UseOfMfc>false</UseOfMfc>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <LinkIncremental>true</LinkIncremental>
+    <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(Platform)\$(Configuration)\</IntDir>
+    <TargetName>ESRDS1600</TargetName>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <LinkIncremental>false</LinkIncremental>
+    <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(Platform)\$(Configuration)\</IntDir>
+    <TargetName>ESRDS1600</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>Disabled</Optimization>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;NOMINMAX;_WINDOWS;_DEBUG;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)sdk;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ModuleDefinitionFile>ESRDS1600.def</ModuleDefinitionFile>
+      <AdditionalLibraryDirectories>$(ProjectDir)sdk;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>EuroScopePlugInDll.lib;ws2_32.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;NOMINMAX;_WINDOWS;NDEBUG;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)sdk;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ModuleDefinitionFile>ESRDS1600.def</ModuleDefinitionFile>
+      <AdditionalLibraryDirectories>$(ProjectDir)sdk;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>EuroScopePlugInDll.lib;ws2_32.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Airports.cpp" />
+    <ClCompile Include="Alerts.cpp" />
+    <ClCompile Include="Console.cpp" />
+    <ClCompile Include="CrossCursor.cpp" />
+    <ClCompile Include="DirectionFinder.cpp" />
+    <ClCompile Include="ESRDS1600.cpp" />
+    <ClCompile Include="Label.cpp" />
+    <ClCompile Include="MapEdit.cpp" />
+    <ClCompile Include="MapEditor.cpp" />
+    <ClCompile Include="MapSet.cpp" />
+    <ClCompile Include="Metar.cpp" />
+    <ClCompile Include="Painter.cpp" />
+    <ClCompile Include="Paths.cpp" />
+    <ClCompile Include="Plugin.cpp" />
+    <ClCompile Include="ProfileFinder.cpp" />
+    <ClCompile Include="RadarScreen.cpp" />
+    <ClCompile Include="Sector.cpp" />
+    <ClCompile Include="Settings.cpp" />
+    <ClCompile Include="SettingsWindow.cpp" />
+    <ClCompile Include="TrafficSource.cpp" />
+    <ClCompile Include="WebSocket.cpp" />
+    <ClCompile Include="Instruments.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Airports.hpp" />
+    <ClInclude Include="Alerts.hpp" />
+    <ClInclude Include="Console.hpp" />
+    <ClInclude Include="CrossCursor.hpp" />
+    <ClInclude Include="DirectionFinder.hpp" />
+    <ClInclude Include="Geo.hpp" />
+    <ClInclude Include="Label.hpp" />
+    <ClInclude Include="Layout.hpp" />
+    <ClInclude Include="MapEdit.hpp" />
+    <ClInclude Include="MapEditor.hpp" />
+    <ClInclude Include="MapSet.hpp" />
+    <ClInclude Include="Metar.hpp" />
+    <ClInclude Include="Painter.hpp" />
+    <ClInclude Include="Paths.hpp" />
+    <ClInclude Include="Plugin.hpp" />
+    <ClInclude Include="ProfileFinder.hpp" />
+    <ClInclude Include="RadarScreen.hpp" />
+    <ClInclude Include="Resource.h" />
+    <ClInclude Include="Sector.hpp" />
+    <ClInclude Include="Settings.hpp" />
+    <ClInclude Include="SettingsWindow.hpp" />
+    <ClInclude Include="TextLines.hpp" />
+    <ClInclude Include="Traffic.hpp" />
+    <ClInclude Include="TrafficSource.hpp" />
+    <ClInclude Include="View.hpp" />
+    <ClInclude Include="WebSocket.hpp" />
+    <ClInclude Include="Instruments.hpp" />
+    <ClInclude Include="sdk\EuroScopePlugIn.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ESRDS1600.def" />
+    <None Include="ESRDS1600_Blank.txt" />
+    <None Include="ESRDS1600_EGDY.txt" />
+    <None Include="ESRDS1600_EGMC.txt" />
+    <None Include="ESRDS1600_EGNV.txt" />
+    <None Include="ESRDS1600_Maps.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="ESRDS1600.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

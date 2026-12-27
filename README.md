@@ -1,6 +1,8 @@
-# ESExeter
+# ESRDS1600
 
-EuroScope plugin that recreates the radar display of Exeter ATC, and of other airports that have an RDS1600.
+EuroScope plugin that recreates the RDS1600 radar display of Exeter ATC and of other airports.
+
+It was called ESExeter up to version 0.3.0. See [below](#coming-from-esexeter) for how to change over.
 
 ![The display with example traffic](docs/display.png)
 
@@ -36,15 +38,13 @@ A view of the type **Exeter Radar** is for Exeter, as it always was. One of the 
 
 | Airport | Map file | Changes |
 |---|---|---|
-| Exeter | `ESExeter_Maps.txt` | `ESExeter_MyMaps.txt` |
-| Yeovilton | `ESExeter_EGDY.txt` | `ESExeter_EGDY_MyMaps.txt` |
+| Exeter | `ESRDS1600_Maps.txt` | `ESRDS1600_MyMaps.txt` |
+| Yeovilton | `ESRDS1600_EGDY.txt` | `ESRDS1600_EGDY_MyMaps.txt` |
 | Others | The same with their code | The same with their code |
 
-The files of Exeter have the names they had before, so maps and views from version 0.2 work as they are.
+The map files of the four airports and the blank one are also with each [release](https://github.com/compunutter/ESRDS1600/releases), as examples. The plugin does not need them. While one is beside the DLL it is used instead of the one that is built in, and does not change when the plugin is updated.
 
-The map files of the four airports and the blank one are also with each [release](https://github.com/compunutter/ESExeter/releases), as examples. The plugin does not need them. While one is beside the DLL it is used instead of the one that is built in, and does not change when the plugin is updated.
-
-To make a display for another airport, copy [ESExeter_Blank.txt](ESExeter/ESExeter_Blank.txt) beside the DLL as `ESExeter_EGHH.txt`, with its own code, and change what is different. `{ICAO}` in the file stands for that code. The airport is then under **ENG > AIRPORT**.
+To make a display for another airport, copy [ESRDS1600_Blank.txt](ESRDS1600/ESRDS1600_Blank.txt) beside the DLL as `ESRDS1600_EGHH.txt`, with its own code, and change what is different. `{ICAO}` in the file stands for that code. The airport is then under **ENG > AIRPORT**.
 
 ### What is a guess at the other airports
 
@@ -102,7 +102,7 @@ What is **a guess**, because no photograph or document shows it:
 
 ## Installing
 
-1. Build it, or take `bin\Win32\Release\ESExeter.dll`.
+1. Build it, or take `bin\Win32\Release\ESRDS1600.dll`.
 2. In EuroScope, load it under **Other SET > Plug-ins**.
 3. Make a new view (`.asr`) and choose the display type **Exeter Radar**, which opens on Exeter at 40 miles, or **RDS1600 Radar** for [another airport](#choosing-the-airport).
 4. Save the view. The settings of the panel and of the settings window are saved in it, so save it again after changing them. EuroScope lists what has changed when it closes.
@@ -112,6 +112,17 @@ To have other plugins such as UK Controller Plugin or RDF draw on it, allow them
 EuroScope's own display settings, such as the list of fixes, airways and free text to show, have no effect on this display. What is on it is chosen with **MAPS** on the panel, and what is on each map with **MAPS > EDIT MAPS**, see [below](#changing-the-maps).
 
 The maps come from the sector file that the open profile names, so they follow the AIRAC cycle. When that file has been replaced by a newer one, the newest is used. When the profile names none, or one that has been moved, the newest one of the UK controller pack is used. The chat area then says so. `.rds sector` chooses another file, and `41 Caution - No Sector File` in the message box means that none was found.
+
+### Coming from ESExeter
+
+EuroScope knows a plugin by its name, so it takes this one for another plugin. Everything can be kept:
+
+1. Close EuroScope.
+2. Put `ESRDS1600.dll` in the folder that `ESExeter.dll` was in, and take the old one away. Files such as `ESExeter_MyMaps.txt` get their new names when the plugin starts for the first time.
+3. In the profile (`.prf`), change `ESExeter.dll` to `ESRDS1600.dll` in the line that loads it. Or unload the old one and load the new one under **Other SET > Plug-ins**.
+4. In each saved view (`.asr`), replace `PLUGIN:ESExeter:` by `PLUGIN:ESRDS1600:` in a text editor, before it is opened with the new plugin. Otherwise it begins with the usual settings.
+
+The display types are still called **Exeter Radar** and **RDS1600 Radar**, and the commands still begin with `.rds`.
 
 ## Using it
 
@@ -297,7 +308,7 @@ A change shows on the radar at once and is saved at once. It is for that map onl
 
 The ticks of the RNP fixes mean that they can be shown. **RNP fixes of the runway in use** has those of both runways, and **MAPS > RNP FIXES** says which of them there are at the moment. **RNP fixes 08** and **RNP fixes 26** are always shown on a map that has only them.
 
-The changes are in `ESExeter_MyMaps.txt` beside the DLL, and for other airports in a file with their code, see [above](#where-everything-is-kept). All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and it is gone when none is. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
+The changes are in `ESRDS1600_MyMaps.txt` beside the DLL, and for other airports in a file with their code, see [above](#where-everything-is-kept). All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and it is gone when none is. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
 
 A line in that file can be changed by hand, for another colour or style, and `.rds reload` reads it again:
 
@@ -307,7 +318,7 @@ WITH:FIX:LUFMA:fix_minor:OPEN:PLAIN
 
 ### The map file
 
-[ESExeter_Maps.txt](ESExeter/ESExeter_Maps.txt) has the colours, layers and maps, and explains itself. It is built into the plugin. A copy beside the DLL is used instead, and `.rds reload` reads it again. Such a copy stays as it is when the plugin is updated, so delete it or make a new one then. A name that is missing from the sector file is reported in the message box.
+[ESRDS1600_Maps.txt](ESRDS1600/ESRDS1600_Maps.txt) has the colours, layers and maps, and explains itself. It is built into the plugin. A copy beside the DLL is used instead, and `.rds reload` reads it again. Such a copy stays as it is when the plugin is updated, so delete it or make a new one then. A name that is missing from the sector file is reported in the message box.
 
 What EuroScope lists in its display settings can be added to a layer by the same name. This line puts an area on every map that has the layer it is in:
 
@@ -321,7 +332,7 @@ and this one free text, here every group with *Airspace Bases* in its name:
 TEXTS:*Airspace Bases*:PLAIN:base
 ```
 
-The `MAP` lines at the end of the file say which layers each map has. A map that was changed with the map editor is as `ESExeter_MyMaps.txt` says instead.
+The `MAP` lines at the end of the file say which layers each map has. A map that was changed with the map editor is as `ESRDS1600_MyMaps.txt` says instead.
 
 The files of the other airports have the same lines, and some that Exeter does not need. They can be used in all of them:
 
@@ -349,14 +360,14 @@ Towns, airstrips and masts are not in the sector file. They were read off the ph
 
 ## Building
 
-Open `ESExeter.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`. EuroScope is a 32 bit program, so there is no other platform.
+Open `ESRDS1600.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`. EuroScope is a 32 bit program, so there is no other platform.
 
 `tests\build.ps1` builds the tests into `tests\bin`:
 
 | Program | Checks |
 |---|---|
 | `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps, and that the sector file has every name that the maps of each airport use |
-| `adapter\run.exe <ESExeter.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, unloading. With `display`, `more`, `maps` or `airports` behind it, it runs only that part. All four can run at the same time with a folder for each, and take about half a minute then |
+| `adapter\run.exe <ESRDS1600.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, unloading. With `display`, `more`, `maps` or `airports` behind it, it runs only that part. All four can run at the same time with a folder for each, and take about half a minute then |
 | `direction_finder.exe <port> <seconds>` | The direction finder, against `node tests\fake_trackaudio.js <port>` |
 | `render.exe <sector file> <map file> <picture.bmp>` | Draws the display with example traffic |
 

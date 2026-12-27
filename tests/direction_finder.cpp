@@ -1,7 +1,7 @@
 // Listens like the plugin does and says who is transmitting.
 //   direction_finder <port> <seconds>
 // tests\fake_trackaudio.js plays the other side.
-#include "../ESExeter/DirectionFinder.hpp"
+#include "../ESRDS1600/DirectionFinder.hpp"
 
 #include <windows.h>
 
@@ -12,7 +12,7 @@ int main(int count, char** arguments)
 {
 	if (count < 3)
 		return std::puts("direction_finder <port> <seconds>"), 2;
-	ESExeter::DirectionFinder finder(static_cast<unsigned short>(std::atoi(arguments[1])));
+	ESRDS1600::DirectionFinder finder(static_cast<unsigned short>(std::atoi(arguments[1])));
 	finder.Start();
 	std::string last = "?";
 	const ULONGLONG end = GetTickCount64() + std::atoi(arguments[2]) * 1000ull;

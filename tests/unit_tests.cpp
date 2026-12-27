@@ -1,28 +1,28 @@
 // Checks the parts that need no EuroScope. Give it a sector file to check the real map as well.
-#include "../ESExeter/Airports.hpp"
-#include "../ESExeter/Alerts.hpp"
-#include "../ESExeter/Console.hpp"
-#include "../ESExeter/CrossCursor.hpp"
-#include "../ESExeter/Geo.hpp"
-#include "../ESExeter/Label.hpp"
-#include "../ESExeter/Layout.hpp"
-#include "../ESExeter/MapEdit.hpp"
-#include "../ESExeter/MapSet.hpp"
-#include "../ESExeter/Metar.hpp"
-#include "../ESExeter/Painter.hpp"
-#include "../ESExeter/Paths.hpp"
-#include "../ESExeter/Sector.hpp"
-#include "../ESExeter/SettingsWindow.hpp"
-#include "../ESExeter/View.hpp"
-#include "../ESExeter/WebSocket.hpp"
-#include "../ESExeter/Instruments.hpp"
+#include "../ESRDS1600/Airports.hpp"
+#include "../ESRDS1600/Alerts.hpp"
+#include "../ESRDS1600/Console.hpp"
+#include "../ESRDS1600/CrossCursor.hpp"
+#include "../ESRDS1600/Geo.hpp"
+#include "../ESRDS1600/Label.hpp"
+#include "../ESRDS1600/Layout.hpp"
+#include "../ESRDS1600/MapEdit.hpp"
+#include "../ESRDS1600/MapSet.hpp"
+#include "../ESRDS1600/Metar.hpp"
+#include "../ESRDS1600/Painter.hpp"
+#include "../ESRDS1600/Paths.hpp"
+#include "../ESRDS1600/Sector.hpp"
+#include "../ESRDS1600/SettingsWindow.hpp"
+#include "../ESRDS1600/View.hpp"
+#include "../ESRDS1600/WebSocket.hpp"
+#include "../ESRDS1600/Instruments.hpp"
 
 #include <cstdio>
 #include <fstream>
 #include <functional>
 #include <random>
 
-using namespace ESExeter;
+using namespace ESRDS1600;
 
 static int g_Failed = 0, g_Checked = 0;
 
@@ -1625,11 +1625,16 @@ static void TestAirportNames()
 {
 	CHECK(IsAirportCode("EGDY") && !IsAirportCode("egdy") && !IsAirportCode("EGD") && !IsAirportCode("EGDYY") && !IsAirportCode("EG1Y") && !IsAirportCode(""));
 	// The files of Exeter keep the names that they had when it was the only airport.
-	CHECK(MapFileOf("EGTE") == "ESExeter_Maps.txt" && ChangesFileOf("EGTE") == "ESExeter_MyMaps.txt");
-	CHECK(MapFileOf("EGDY") == "ESExeter_EGDY.txt" && ChangesFileOf("EGDY") == "ESExeter_EGDY_MyMaps.txt");
-	CHECK(AirportOfFile("C:\\x\\ESExeter_EGDY.txt") == "EGDY" && AirportOfFile("esexeter_egmc.TXT") == "EGMC" && AirportOfFile("ESExeter_Maps.txt") == "EGTE");
-	for (const char* other : { "ESExeter_MyMaps.txt", "ESExeter_EGDY_MyMaps.txt", "ESExeter_EGDY.txt.bak", "ESExeter_.txt", "EGDY.txt", "ESExeter_12AB.txt", "" })
+	CHECK(MapFileOf("EGTE") == "ESRDS1600_Maps.txt" && ChangesFileOf("EGTE") == "ESRDS1600_MyMaps.txt");
+	CHECK(MapFileOf("EGDY") == "ESRDS1600_EGDY.txt" && ChangesFileOf("EGDY") == "ESRDS1600_EGDY_MyMaps.txt");
+	CHECK(AirportOfFile("C:\\x\\ESRDS1600_EGDY.txt") == "EGDY" && AirportOfFile("esrds1600_egmc.TXT") == "EGMC" && AirportOfFile("ESRDS1600_Maps.txt") == "EGTE");
+	for (const char* other : { "ESRDS1600_MyMaps.txt", "ESRDS1600_EGDY_MyMaps.txt", "ESRDS1600_EGDY.txt.bak", "ESRDS1600_.txt", "EGDY.txt", "ESRDS1600_12AB.txt", "" })
 		CHECK(AirportOfFile(other).empty());
+	// From when the plugin had another name.
+	CHECK(NewNameOf("ESExeter_MyMaps.txt") == "ESRDS1600_MyMaps.txt" && NewNameOf("C:\\x\\esexeter_maps.TXT") == "ESRDS1600_Maps.txt");
+	CHECK(NewNameOf("ESExeter_EGDY.txt") == "ESRDS1600_EGDY.txt" && NewNameOf("ESExeter_EGDY_MyMaps.txt") == "ESRDS1600_EGDY_MyMaps.txt");
+	for (const char* other : { "ESExeter_Blank.txt", "ESExeter_EGDY.txt.bak", "ESExeter_Maps - Copy.txt", "ESExeter_Maps_MyMaps.txt", "ESExeter_", "ESExeter.dll", "ESRDS1600_EGDY.txt", "" })
+		CHECK(NewNameOf(other).empty());
 	CHECK(NameIn("; NAME:no\r\nCOLOUR:x:1:2:3\r\nNAME: Yeovilton \r\n", "EGDY") == "Yeovilton" && NameIn("RADAR:1:2:3\n", "EGDY") == "EGDY");
 	CHECK(FillIn("NAME:{ICAO}\nRADAR:{ICAO}:60\n{ICAO}", "EGHH") == "NAME:EGHH\nRADAR:EGHH:60\nEGHH" && FillIn("", "EGHH").empty());
 
@@ -1787,7 +1792,7 @@ static void TestPanelPlaces()
 static void TestAirportFile(const std::string& folder, const std::string& airport, const SectorData* sector, bool blank = false)
 {
 	std::string definitions;
-	CHECK(ReadWholeFile(folder + "\\" + (blank ? "ESExeter_Blank.txt" : MapFileOf(airport)), definitions));
+	CHECK(ReadWholeFile(folder + "\\" + (blank ? "ESRDS1600_Blank.txt" : MapFileOf(airport)), definitions));
 	if (blank)
 		definitions = FillIn(definitions, airport);
 	const std::shared_ptr<const MapSet> maps = BuildMapSet(definitions, sector);
@@ -1819,7 +1824,7 @@ int main(int count, char** arguments)
 {
 	char folder[MAX_PATH];
 	GetTempPathA(MAX_PATH, folder);
-	const std::string scratch = std::string(folder) + "ESExeterTests";
+	const std::string scratch = std::string(folder) + "ESRDS1600Tests";
 	CreateDirectoryA(scratch.c_str(), NULL);
 
 	TestGeo();

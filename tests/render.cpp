@@ -1,15 +1,15 @@
 // Draws the display to a bitmap, with traffic like that in the 2019 photograph.
 //   render <sector file> <map file> <output.bmp> [width height] [option=value ...]
 // Options are the names in Settings.cpp, and window, metar, arrivals (a runway), press (a button), entry, qnh, select, under, menu, open, offline, transmit, line and pointer=x,y.
-#include "../ESExeter/Painter.hpp"
-#include "../ESExeter/Paths.hpp"
-#include "../ESExeter/TextLines.hpp"
+#include "../ESRDS1600/Painter.hpp"
+#include "../ESRDS1600/Paths.hpp"
+#include "../ESRDS1600/TextLines.hpp"
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
-using namespace ESExeter;
+using namespace ESRDS1600;
 
 namespace
 {

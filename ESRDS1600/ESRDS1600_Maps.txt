@@ -1,0 +1,274 @@
+; Video maps and colours of the Exeter radar display. The other airports have files like this one, as
+; ESRDS1600_EGDY.txt for Yeovilton.
+;
+; This file is built into the plugin. To change something without a compiler, put a copy of it
+; beside ESRDS1600.dll and edit that: the copy is then used instead.
+;
+; What each map shows can be changed on the display, under MAPS, EDIT MAPS. That is kept in a file
+; of its own, ESRDS1600_MyMaps.txt, with lines like those below.
+;
+; Lines and fixes are looked up by name in the sector file EuroScope has open, so they follow
+; the AIRAC cycle. Names that are not in it are reported in the message box of the display.
+;
+;   COLOUR:name:red:green:blue
+;   RADAR:latitude:longitude:range in nm            the primary radar head, which the rings, the compass
+;                                                   and the range and bearing of the cursor start from
+;   AIRFIELD:icao                                   for the inset and the direction finder
+;   QFE:hPa                                         how much less than the QNH it is
+;   NAME:text                                       what the airport is called
+;   TRANSITION:altitude:layer                       the transition altitude, and by how many feet the
+;                                                   transition level has to be above it
+;   CODES:first:last                                the codes that are given out here, for the warning of
+;                                                   two aircraft with the same one
+;   CHANNEL:PRIMARY|SSR:text                        the name of a radar on the panel
+;   LAYER:name                                      starts a layer. With :runway after the name it is one
+;                                                   of the RNP fixes, which are chosen on the display
+;   LINES:section:group:colour:SOLID|DASH|DOT:width section is GEO, AIRSPACE, AIRWAY, SID or STAR
+;                                                   a group ending in * is every group that starts so
+;   TITLE:text                                      what the map editor calls the layer
+;   PATH:colour:SOLID|DASH|DOT:width:name:latitude,longitude:latitude,longitude:...
+;   AREA:section:group:colour:name                  filled while it is active, which is chosen on the display
+;                                                   under MAPS, DANGER AREAS. The outline has to go round it
+;   FIX:name:colour:OPEN|FILLED|NDB|FIELD:text      text is BOLD, PLAIN or NONE, on the right. Add :ABOVE,
+;                                                   :BELOW or :BELOWLEFT to have it there
+;   MARK:TOWN|STRIP|VRP|MAST:latitude:longitude:text:colour
+;   TEXTS:free text group:VRP|PLAIN|BOLD:colour     VRP is a symbol with the first letter of each, the others are
+;                                                   the whole text without a symbol. A * at the beginning or
+;                                                   the end of the group stands for anything
+;   TEXT:free text group:text:latitude:longitude:VRP|PLAIN|BOLD:colour
+;                                                   only this one, or the nearest that is the same
+;   CENTRELINE:icao:length in nm:colour
+;   MAP:number:name:layer,layer,...                 the layer rnp is the RNP fixes that were chosen. One of
+;                                                   their layers under its own name is always shown.
+;                                                   A later line with the same number replaces it
+;   WITH:LINES|PATH|FIX|MARK|TEXT|TEXTS|CENTRELINE:...
+;                                                   after a MAP: what only that map has
+;   WITHOUT:AIRSPACE:Berry Head CTA                 after a MAP: what it leaves out although a layer has it.
+;                                                   Also WITHOUT:FIX:EXMOR and the like
+;   NOMAP:number                                    takes a map out again
+
+; ---- colours -----------------------------------------------------------------------------
+; Taken from the 2019 photographs. The close-up is the better guide: the wide one is taken from
+; the side, which turns thin green lines blue and the background purple.
+COLOUR:background:6:10:128
+COLOUR:panel_line:255:160:205
+COLOUR:panel_dim:92:84:168
+COLOUR:panel_text:84:190:240
+COLOUR:panel_data:255:178:214
+COLOUR:panel_value:40:224:224
+COLOUR:flag_on:10:233:224
+COLOUR:caution:255:208:96
+COLOUR:warning:255:84:84
+COLOUR:compass:20:222:232
+COLOUR:compass_text:132:196:255
+COLOUR:ring:112:214:226
+COLOUR:ssr:255:255:255
+COLOUR:vector:214:224:232
+COLOUR:paint:255:206:214
+COLOUR:paint_edge:255:58:112
+COLOUR:trail:88:236:180
+COLOUR:bearing:255:236:150
+COLOUR:df:255:255:255
+COLOUR:cursor:116:124:222
+
+COLOUR:coast:28:200:126
+COLOUR:airway:92:150:226
+COLOUR:cta:206:220:236
+COLOUR:base:146:186:244
+COLOUR:danger:226:74:150
+COLOUR:danger_active:158:38:98
+COLOUR:zone:60:206:176
+COLOUR:smaa:120:160:214
+COLOUR:centreline:190:190:248
+COLOUR:fix:236:240:246
+COLOUR:fix_minor:84:182:170
+COLOUR:approach:22:226:150
+COLOUR:place:58:212:146
+COLOUR:mast:206:120:206
+
+; ---- the site ----------------------------------------------------------------------------
+; The radar head is the Exeter entry of the [RADAR] section in the UK .ese file.
+RADAR:50.730280:-3.417222:60
+AIRFIELD:EGTE
+NAME:Exeter
+; From the Exeter vMATS.
+QFE:3
+TRANSITION:3000:1000
+; Those of Exeter in the UK sector file.
+CODES:0401:0450
+CHANNEL:PRIMARY:Radar 1
+CHANNEL:SSR:Burrington3A
+
+; ---- layers ------------------------------------------------------------------------------
+LAYER:coast
+TITLE:Coastline
+LINES:GEO:Coastline (Medium Detail) GB Main Coastline:coast:SOLID:1
+
+LAYER:zones
+TITLE:Aerodrome traffic zones
+LINES:AIRSPACE:EGTE Exeter ATZ:zone:SOLID:1
+LINES:AIRSPACE:EGTU Dunkeswell ATZ:zone:SOLID:1
+FIX:EGTE:zone:FIELD:NONE
+FIX:EGTU:zone:FIELD:NONE
+
+LAYER:centreline
+TITLE:Exeter centreline
+CENTRELINE:EGTE:10:centreline
+FIX:EX:approach:NDB:NONE
+
+LAYER:airways
+TITLE:Airway (Berry Head CTA)
+LINES:AIRSPACE:Berry Head CTA:airway:SOLID:1
+; CTA 2 along the eastern side, and the one south of it over the Channel. The sector file has the two
+; under a name of their own, because they are not always active.
+LINES:AIRSPACE:Berry Head CTA (Conditional):airway:SOLID:1
+
+; The lower limits of all airspace, which are free text in the .ese file. A * after one is for airspace
+; that is not always active. Not on the real map: take the layer out of a map to have it without them.
+LAYER:bases
+TITLE:Airspace bases
+TEXTS:*Airspace Bases*:PLAIN:base
+
+; The real map has only the southern edge of the Cardiff and Bristol CTAs, from the ring in the north
+; round the corner at EXMOR to a loose end in the north east. These are the corners of the two in
+; the UK sector file. The line across the top of the corner is thin.
+LAYER:airspace
+TITLE:Airspace north and Solent
+PATH:cta:SOLID:3:Edge of the Cardiff and Bristol CTAs:51.40361,-3.66250:51.21917,-3.48611:51.18750,-3.49139:51.10472,-3.50556:51.08667,-3.24278:51.16944,-3.22806:51.21306,-3.05056:51.26056,-2.85556:51.27222,-2.55778
+PATH:cta:DASH:1:Line across at EXMOR:51.18750,-3.49139:51.16944,-3.22806
+LINES:AIRSPACE:EGHH Bournemouth CTR:airway:SOLID:1
+LINES:AIRSPACE:Solent CTA:airway:SOLID:1
+LINES:AIRSPACE:EGDY Yeovilton MATZ:zone:SOLID:1
+
+; East of Exeter, as on the wide photograph of 2019. The long line is the northern edge of the West
+; CTA and then of the Southern CTA in the UK sector file. The rest of both is not on the real map.
+LAYER:east
+TITLE:Airspace to the east
+PATH:airway:SOLID:1:Edge of the West and Southern CTAs:50.68972,-3.31250:50.82972,-2.55472:51.02306,-1.45306
+LINES:AIRSPACE:Portsmouth CTA:airway:SOLID:1
+
+LAYER:delegated
+TITLE:Delegated areas
+LINES:AIRSPACE:EGFF Cardiff CTA:cta:DASH:1
+LINES:AIRSPACE:EGGD Bristol CTA:cta:DASH:1
+LINES:STAR:EXMOR Burnham Line:cta:DASH:1
+LINES:STAR:Cardiff Delegated Area:cta:DASH:1
+LINES:STAR:Bristol Delegated Area:cta:DASH:1
+
+; Dartmoor is filled in the 2022 photographs, on one of them without its western part.
+LAYER:danger
+TITLE:Danger areas
+AREA:AIRSPACE:EGD011A:danger_active:D011A
+AREA:AIRSPACE:EGD011B:danger_active:D011B
+AREA:AIRSPACE:EGD011C:danger_active:D011C
+LINES:AIRSPACE:EGD0*:danger:SOLID:1
+LINES:AIRSPACE:EGR153:danger:SOLID:1
+LINES:AIRSPACE:EGR002:danger:SOLID:1
+
+LAYER:smaa
+TITLE:SMAA
+LINES:SID:EGTE Exeter SMAA:smaa:DOT:1
+
+LAYER:fixes
+TITLE:Main fixes
+FIX:EXMOR:fix:OPEN:BOLD
+FIX:DAWLY:fix:OPEN:BOLD
+FIX:BRIPO:fix:OPEN:BOLD
+FIX:GIBSO:fix:OPEN:BOLD
+FIX:TIVER:fix:OPEN:BOLD
+FIX:BHD:fix:OPEN:BOLD
+
+LAYER:minorfixes
+TITLE:Other fixes
+FIX:LUFMA:fix_minor:OPEN:PLAIN
+FIX:IZLAW:fix_minor:OPEN:PLAIN
+FIX:FARJO:fix_minor:OPEN:PLAIN
+FIX:FONZU:fix_minor:OPEN:PLAIN
+FIX:EXKIC:fix_minor:OPEN:PLAIN
+FIX:SIDHO:fix_minor:OPEN:PLAIN
+FIX:TINAN:fix_minor:OPEN:PLAIN
+FIX:TOMPO:fix_minor:OPEN:PLAIN
+FIX:JOZMA:fix_minor:OPEN:PLAIN
+FIX:ILZIC:fix_minor:OPEN:PLAIN
+FIX:SIDDI:fix_minor:OPEN:PLAIN
+FIX:TOJAQ:fix_minor:OPEN:PLAIN
+FIX:ABBEW:fix_minor:OPEN:PLAIN
+FIX:SHIRI:fix_minor:OPEN:PLAIN
+FIX:BUDXE:fix_minor:OPEN:PLAIN
+FIX:ELRIP:fix_minor:OPEN:PLAIN
+FIX:KLAKI:fix_minor:OPEN:PLAIN
+FIX:TONQU:fix_minor:OPEN:PLAIN
+FIX:ZEFIQ:fix_minor:OPEN:PLAIN
+FIX:FIMCA:fix_minor:OPEN:PLAIN
+FIX:ADKIK:fix_minor:OPEN:PLAIN
+FIX:OTMET:fix_minor:OPEN:PLAIN
+
+; The RNP approach fixes, which are the filled triangles in the photographs.
+LAYER:approach08:08
+TITLE:RNP fixes 08
+FIX:SISRI:approach:FILLED:PLAIN:ABOVE
+FIX:EBOBA:approach:FILLED:PLAIN:BELOWLEFT
+FIX:OTBOT:approach:FILLED:PLAIN:BELOWLEFT
+FIX:TE08I:approach:FILLED:PLAIN:BELOW
+FIX:TE08F:approach:FILLED:PLAIN:BELOW
+
+LAYER:approach26:26
+TITLE:RNP fixes 26
+FIX:BATSU:approach:FILLED:PLAIN:BELOW
+FIX:NEXAN:approach:FILLED:PLAIN:BELOW
+FIX:LETSI:approach:FILLED:PLAIN:BELOW
+FIX:TE26I:approach:FILLED:PLAIN:BELOW
+FIX:TE26F:approach:FILLED:PLAIN:BELOW
+
+; Places that the real map marks and the sector file does not have. They were read off the wide
+; photograph, after fitting it to eleven points of known position, and named by comparing with
+; a chart. Towns are placed from the chart, strips and masts from the photograph (within about
+; 0.3 nm).
+LAYER:places
+TITLE:Towns, strips, masts and VRPs
+TEXTS:EGTE VRPs:VRP:place
+MARK:TOWN:50.902:-3.488:T:place
+MARK:TOWN:50.547:-3.496:T:place
+MARK:TOWN:50.529:-3.610:N:place
+MARK:TOWN:50.516:-3.756:A:place
+MARK:TOWN:50.660:-3.768:M:place
+MARK:TOWN:50.593:-3.675:B:place
+MARK:TOWN:50.644:-3.551:HR:place
+MARK:TOWN:50.820:-4.070:H:place
+MARK:TOWN:51.017:-3.834:S:place
+MARK:TOWN:51.040:-3.546:D:place
+MARK:TOWN:51.041:-3.313:W:place
+MARK:TOWN:51.205:-3.477:M:place
+MARK:TOWN:51.128:-3.000:B:place
+MARK:TOWN:51.015:-3.103:T:place
+MARK:TOWN:50.873:-2.965:C:place
+MARK:TOWN:50.883:-2.796:C:place
+MARK:TOWN:50.799:-3.189:H:place
+MARK:TOWN:50.680:-3.239:S:place
+MARK:TOWN:50.705:-3.072:S:place
+MARK:TOWN:50.630:-3.326:B:place
+MARK:STRIP:50.735:-3.198:F:place
+MARK:STRIP:50.700:-3.168:B:place
+MARK:STRIP:50.869:-3.867:E:place
+MARK:STRIP:50.870:-3.963:W:place
+MARK:STRIP:50.882:-3.153:U:place
+MARK:STRIP:50.982:-4.097:B:place
+MARK:STRIP:51.099:-2.903:W:place
+MARK:STRIP:50.941:-3.127:C:place
+MARK:STRIP:50.898:-3.071:W:place
+MARK:VRP:50.727:-3.482:M:place
+MARK:MAST:50.806:-3.107::mast
+MARK:MAST:50.551:-4.012::mast
+MARK:MAST:51.235:-2.634::mast
+
+; ---- maps --------------------------------------------------------------------------------
+; Only number 4 and its name are known from the real display.
+MAP:1:COAST ONLY:coast,zones,centreline
+MAP:2:STD 20 MILE:coast,zones,centreline,places,smaa,fixes
+MAP:3:STD 40 MILE:coast,zones,centreline,places,airways,danger,fixes
+MAP:4:STD 40 MILE PLUS:coast,zones,centreline,places,airways,airspace,east,danger,smaa,bases,fixes,rnp
+MAP:5:ALL FIXES:coast,zones,centreline,places,airways,airspace,danger,bases,fixes,minorfixes,rnp
+MAP:6:RNP 08:coast,zones,centreline,places,smaa,fixes,approach08
+MAP:7:RNP 26:coast,zones,centreline,places,smaa,fixes,approach26
+MAP:8:SMAA:coast,zones,centreline,smaa
+MAP:9:DELEGATED AREAS:coast,zones,centreline,places,airways,airspace,delegated,bases,fixes

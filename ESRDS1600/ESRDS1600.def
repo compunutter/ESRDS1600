@@ -1,0 +1,5 @@
+LIBRARY ESRDS1600
+
+EXPORTS
+	EuroScopePlugInInit=?EuroScopePlugInInit@@YAXPAPAVCPlugIn@EuroScopePlugIn@@@Z
+	EuroScopePlugInExit=?EuroScopePlugInExit@@YAXXZ
