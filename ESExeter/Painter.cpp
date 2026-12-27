@@ -52,7 +52,8 @@ private:
 		// In units of three pixels.
 		const DWORD dashes[] = { 4, 2 };
 		const DWORD dots[] = { 1, 2 };
-		return ExtCreatePen(PS_COSMETIC | PS_USERSTYLE, 1, &brush, 2, style == LineStyle::Dash ? dashes : dots);
+		const DWORD shorts[] = { 2, 1 };
+		return ExtCreatePen(PS_COSMETIC | PS_USERSTYLE, 1, &brush, 2, style == LineStyle::Dash ? dashes : style == LineStyle::ShortDash ? shorts : dots);
 	}
 
 	Handle m_Pen;			// outlives the selection below
@@ -87,6 +88,42 @@ void Fill(HDC context, const RECT& area, Color color)
 	const HBRUSH brush = CreateSolidBrush(color);
 	FillRect(context, &area, brush);
 	DeleteObject(brush);
+}
+
+// Rings that go the same way round are filled as one. What is under them shows through a fill of less
+// than a hundred percent.
+void Shade(HDC context, const RECT& area, const View& view, const std::vector<std::vector<GeoPoint>>& rings, Color color, int percent)
+{
+	std::vector<POINT> points;
+	std::vector<INT> counts;
+	for (const std::vector<GeoPoint>& ring : rings)
+	{
+		for (const GeoPoint& corner : ring)
+			points.push_back(Whole(view.ToScreen(corner)));
+		counts.push_back(static_cast<INT>(ring.size()));
+	}
+	const int saved = SaveDC(context);
+	SetPolyFillMode(context, WINDING);
+	BeginPath(context);
+	PolyPolygon(context, points.data(), counts.data(), static_cast<int>(counts.size()));
+	EndPath(context);
+	SelectClipPath(context, RGN_AND);
+	if (percent >= 100)
+		Fill(context, area, color);
+	else
+	{
+		const HDC one = CreateCompatibleDC(context);
+		const HBITMAP pixel = CreateCompatibleBitmap(context, 1, 1);
+		{
+			const Selected bitmap(one, pixel);
+			SetPixelV(one, 0, 0, color);
+			const BLENDFUNCTION blend = { AC_SRC_OVER, 0, static_cast<BYTE>(percent * 255 / 100), 0 };
+			GdiAlphaBlend(context, area.left, area.top, WidthOf(area), HeightOf(area), one, 0, 0, 1, 1, blend);
+		}
+		DeleteObject(pixel);
+		DeleteDC(one);
+	}
+	RestoreDC(context, saved);
 }
 
 void Line(HDC context, long x1, long y1, long x2, long y2)
@@ -284,6 +321,7 @@ void Painter::MakeFonts(HDC context, const Frame& frame)
 	m_Fonts[NameBoldFont] = make(m_NameSize, true);
 	m_Fonts[CompassFont] = make(m_CompassSize, false);
 	m_Fonts[MapBoldFont] = make(m_CompassSize, true);
+	m_Fonts[MapLargeFont] = make(m_CompassSize * 3 / 2, false);
 	m_Fonts[LabelFont] = make(m_LabelSize, true);
 	m_Fonts[PanelFont] = make(layout.text, false);
 	m_Fonts[PanelBoldFont] = make(layout.text, true);
@@ -293,10 +331,12 @@ void Painter::MakeFonts(HDC context, const Frame& frame)
 	m_Fonts[WindowFont] = make(std::max(12, window), false);
 	m_Fonts[WindowBoldFont] = make(std::max(12, window), true);
 	m_Fonts[FilterFont] = make(std::max(8, std::min(WidthOf(layout.inset), HeightOf(layout.inset)) * 17 / 400), false);
+	m_Fonts[PageFont] = make(std::max(8, std::min(WidthOf(layout.inset) * 9 / 200, HeightOf(layout.inset) * 9 / 250)), false);
 
 	// The buttons stay as they are, so what is on them can only grow until it fills them.
 	m_ButtonSize = std::max(9, layout.text * 4 / 5);
-	const int room = WidthOf(layout.cells[0]) * 19 / 20;
+	// While there is no menu there is nothing to fit them in.
+	const int room = WidthOf(layout.cells[0]) == 0 ? 10000 : WidthOf(layout.cells[0]) * 19 / 20;
 	m_Fonts[ButtonFont] = make(m_ButtonSize, false);
 	int widest = 0;
 	{
@@ -331,19 +371,21 @@ void Painter::Paint(HDC context, const Frame& frame)
 	{
 		const Clip clip(context, frame.layout.area);
 		DrawMap(context, frame, { frame.layout.area, frame.view, false }, m_MainCache);
-		DrawPanel(context, frame);
-		if (settings.insetPlace == InsetPlace::Filters)
-			DrawFilters(context, frame);
+		if (frame.layout.box)
+			DrawBox(context, frame);
 		else
-			DrawMap(context, frame, { frame.layout.inset, InsetView(settings, *frame.maps, frame.layout.inset), true }, m_InsetCache);
+		{
+			DrawPanel(context, frame);
+			DrawInset(context, frame);
 
-		const Pen line(context, frame.maps->ColorOf("panel_line"), 2);
-		const RECT& inset = frame.layout.inset;
-		if (frame.layout.tall)
-			Line(context, inset.right, inset.top, inset.right, inset.bottom);
-		else
-			Line(context, inset.left, inset.bottom, inset.right, inset.bottom);
-		Box(context, frame.layout.panel);
+			const Pen line(context, frame.maps->ColorOf("panel_line"), 2);
+			const RECT& inset = frame.layout.inset;
+			if (frame.layout.tall)
+				Line(context, inset.right, inset.top, inset.right, inset.bottom);
+			else
+				Line(context, inset.left, inset.bottom, inset.right, inset.bottom);
+			Box(context, frame.layout.panel);
+		}
 	}
 	for (Instrument instrument : frame.stack)
 		if (settings.*INSTRUMENTS[static_cast<int>(instrument)].shown)
@@ -363,6 +405,7 @@ void Painter::DrawMap(HDC context, const Frame& frame, const Scope& scope, Pictu
 	std::vector<double> key = { static_cast<double>(settings.rings), static_cast<double>(m_NameSize),
 		static_cast<double>(m_CompassSize), static_cast<double>(settings.font), settings.smooth ? 1.0 : 0.0 };
 	key.push_back(static_cast<double>(settings.dangerAreas));
+	key.push_back(settings.compass ? 1.0 : 0.0);
 	// The same layers may be on two maps that leave out different things.
 	const VideoMap* const map = frame.console->MapOf(scope.inset);
 	key.push_back(static_cast<double>(frame.maps->serial));
@@ -414,9 +457,18 @@ void Painter::DrawStatic(HDC context, const Frame& frame, const Scope& scope)
 	const auto isShown = [&](std::size_t item) { return map == nullptr || map->without.count(item) == 0; };
 	std::vector<POINT> points;
 	for (std::size_t index : layers)
+		for (const MapFill& fill : maps.layers[index].fills)
+			if (isShown(fill.item))
+				Shade(context, scope.area, scope.view, fill.rings, fill.color, fill.percent);
+	for (std::size_t index : layers)
 		for (const MapArea& area : maps.layers[index].areas)
 			if ((frame.console->settings.dangerAreas >> area.number & 1) != 0 && isShown(area.item))
 			{
+				if (area.percent < 100)
+				{
+					Shade(context, scope.area, scope.view, { area.corners }, area.color, area.percent);
+					continue;
+				}
 				points.clear();
 				for (const GeoPoint& corner : area.corners)
 					points.push_back(Whole(scope.view.ToScreen(corner)));
@@ -465,7 +517,7 @@ void Painter::DrawStatic(HDC context, const Frame& frame, const Scope& scope)
 				taken.push_back(area);
 				DrawMark(context, at, mark);
 			}
-	if (!scope.inset)
+	if (!scope.inset && frame.console->settings.compass)
 		DrawCompass(context, frame, scope);
 }
 
@@ -487,6 +539,25 @@ void Painter::DrawRings(HDC context, const Frame& frame, const Scope& scope)
 	for (int ring = 1; ring <= most; ++ring)
 	{
 		const double radius = ring * spacing;
+		if (frame.maps->ringStyle != LineStyle::Dot || frame.maps->ringNumbers)
+		{
+			// The number is in a gap at the top.
+			const std::string number = frame.maps->ringNumbers ? Format("%d", ring * spacing) : std::string();
+			const Selected font(context, m_Fonts[CompassFont]);
+			const double gap = number.empty() ? 0.0 : (Measure(context, number).cx / 2.0 + 4.0) / std::max(1.0, radius * pixels) / RADIAN;
+			const int steps = 180;
+			std::vector<POINT> points;
+			for (int step = 0; step <= steps; ++step)
+				points.push_back(Whole(scope.view.ToScreen(Destination(centre, gap + (360.0 - 2.0 * gap) * step / steps, radius))));
+			{
+				const Pen pen(context, color, 1, frame.maps->ringStyle);
+				Polyline(context, points.data(), static_cast<int>(points.size()));
+			}
+			const POINT top = Whole(scope.view.ToScreen(Destination(centre, 0.0, radius)));
+			if (!number.empty())
+				Write(context, top.x, top.y - m_CompassSize * 9 / 16, number, color, TA_CENTER | TA_TOP);
+			continue;
+		}
 		const int dots = std::max(24, static_cast<int>(2.0 * PI * radius * pixels / 6.0));
 		// The places between two whole steps are close enough to a straight line.
 		const int steps = 180;
@@ -545,11 +616,21 @@ void Painter::DrawCompass(HDC context, const Frame& frame, const Scope& scope)
 	}
 }
 
+HFONT Painter::FontOf(const MapMark& mark) const
+{
+	return m_Fonts[mark.style == TextStyle::Large ? MapLargeFont : mark.style == TextStyle::Bold ? NameBoldFont : NameFont];
+}
+
+int Painter::SizeOf(const MapMark& mark) const
+{
+	return mark.style == TextStyle::Large ? m_CompassSize * 3 / 2 : m_NameSize;
+}
+
 // Of a mark with its text.
 RECT Painter::AreaOf(HDC context, POINT at, const MapMark& mark) const
 {
-	const long unit = std::max(3, m_NameSize * 5 / 12), height = m_NameSize * 9 / 8;
-	const Selected font(context, m_Fonts[mark.style == TextStyle::Bold ? NameBoldFont : NameFont]);
+	const long unit = std::max(3, m_NameSize * 5 / 12), height = SizeOf(mark) * 9 / 8;
+	const Selected font(context, FontOf(mark));
 	const long width = mark.style == TextStyle::None || mark.text.empty() ? 0 : Measure(context, mark.text).cx;
 	long left = at.x - width / 2, top = at.y - height / 2;
 	if (mark.symbol == Symbol::None)
@@ -636,9 +717,9 @@ void Painter::DrawMark(HDC context, POINT at, const MapMark& mark)
 	}
 	if (mark.style == TextStyle::None || mark.text.empty())
 		return;
-	const Selected font(context, m_Fonts[mark.style == TextStyle::Bold ? NameBoldFont : NameFont]);
+	const Selected font(context, FontOf(mark));
 	if (mark.symbol == Symbol::None)
-		return Write(context, at.x, at.y - m_NameSize * 9 / 16, mark.text, mark.color, TA_CENTER | TA_TOP);
+		return Write(context, at.x, at.y - SizeOf(mark) * 9 / 16, mark.text, mark.color, TA_CENTER | TA_TOP);
 	switch (mark.side)
 	{
 	case TextSide::Right: Write(context, at.x + clear, at.y - m_NameSize * 9 / 16, mark.text, mark.color); break;
@@ -836,7 +917,7 @@ void Painter::DrawTarget(HDC context, const Frame& frame, const Scope& scope, co
 
 	const int reach = arm + 4;
 	const RECT area = { plot.x - reach, plot.y - reach, plot.x + reach, plot.y + reach };
-	if (PtInRect(&scope.area, plot) && (scope.inset || !PtInRect(&frame.layout.panel, plot)))
+	if (PtInRect(&scope.area, plot) && (scope.inset || !frame.layout.IsOnPanel(plot)))
 		m_Hits.push_back({ Hit::Part::Plot, target.callsign, area, scope.inset });
 	DrawLabel(context, frame, scope, target, plot, full);
 }
@@ -844,7 +925,7 @@ void Painter::DrawTarget(HDC context, const Frame& frame, const Scope& scope, co
 void Painter::DrawLabel(HDC context, const Frame& frame, const Scope& scope, const Target& target, POINT plot, bool full)
 {
 	const Settings& settings = frame.console->settings;
-	const Label label = MakeLabel(target, settings, QnhInUse(settings, frame.status), full);
+	const Label label = MakeLabel(target, settings, QnhInUse(settings, frame.status), full, frame.maps->transitionAltitude);
 	const Selected font(context, m_Fonts[LabelFont]);
 	const double cap = m_LabelSize * 0.716;			// height of a capital, which the photographs are measured in
 	const int pitch = std::max(1, static_cast<int>(std::lround(m_LabelSize * 1.22)));
@@ -885,9 +966,8 @@ void Painter::DrawLabel(HDC context, const Frame& frame, const Scope& scope, con
 	}
 
 	const RECT whole = { left - LABEL_MARGIN, top, left + width + LABEL_MARGIN, top + height };
-	const RECT& panel = frame.layout.panel;
 	RECT overlap;
-	const bool reachable = scope.inset ? IntersectRect(&overlap, &whole, &scope.area) != 0 : !IntersectRect(&overlap, &whole, &panel);
+	const bool reachable = scope.inset ? IntersectRect(&overlap, &whole, &scope.area) != 0 : !frame.layout.TouchesPanel(whole);
 	if (reachable)
 		m_Hits.push_back({ Hit::Part::Label, target.callsign, whole, scope.inset });
 
@@ -930,7 +1010,7 @@ void Painter::DrawLabel(HDC context, const Frame& frame, const Scope& scope, con
 void Painter::DrawPanel(HDC context, const Frame& frame)
 {
 	const Layout& layout = frame.layout;
-	Fill(context, layout.panel, frame.maps->ColorOf("background"));
+	Fill(context, layout.panel, frame.maps->ColorOf("panel", "background"));
 	{
 		const Pen pen(context, frame.maps->ColorOf("panel_line"), 2);
 		const RECT& menu = layout.menu;
@@ -942,8 +1022,114 @@ void Painter::DrawPanel(HDC context, const Frame& frame)
 			Box(context, layout.message);
 	}
 	DrawStatus(context, frame);
+	DrawFlags(context, frame);
 	DrawMessages(context, frame);
+	DrawPrompt(context, frame);
 	DrawMenu(context, frame);
+}
+
+// The status alone, and what is open besides it.
+void Painter::DrawBox(HDC context, const Frame& frame)
+{
+	const Layout& layout = frame.layout;
+	const MapSet& maps = *frame.maps;
+	const auto isThere = [](const RECT& area) { return WidthOf(area) > 0 && HeightOf(area) > 0; };
+	const auto outline = [&](const RECT& area)
+	{
+		const Pen pen(context, maps.ColorOf("panel_line"), 2);
+		Box(context, { area.left + 1, area.top + 1, area.right, area.bottom });
+	};
+	if (isThere(layout.inset))
+	{
+		DrawInset(context, frame);
+		outline(layout.inset);
+	}
+	Fill(context, layout.panel, maps.ColorOf("panel", "background"));
+	DrawShortStatus(context, frame);
+	DrawFlags(context, frame);
+	if (!frame.console->Alerts().empty())
+	{
+		// The first is the worst. How many more there are is behind it.
+		const std::vector<Alert>& alerts = frame.console->Alerts();
+		Fill(context, layout.message, maps.ColorOf(alerts.front().warning ? "warning" : "caution"));
+		const Clip clip(context, layout.message);
+		const Selected font(context, m_Fonts[PanelFont]);
+		Write(context, layout.message.left + layout.text / 2, (layout.message.top + layout.message.bottom - layout.text * 9 / 8) / 2,
+			alerts.front().text + (alerts.size() > 1 ? Format("  +%d", static_cast<int>(alerts.size()) - 1) : std::string()), maps.ColorOf("message_text", "background"));
+	}
+	outline(layout.panel);
+	if (!isThere(layout.menu))
+		return;
+	const RECT open = { layout.menu.left, layout.prompt.top, layout.menu.right, layout.menu.bottom };
+	Fill(context, open, maps.ColorOf("panel", "background"));
+	DrawPrompt(context, frame);
+	DrawMenu(context, frame);
+	outline(open);
+}
+
+// A map, or a page in its place.
+void Painter::DrawInset(HDC context, const Frame& frame)
+{
+	const Settings& settings = frame.console->settings;
+	const RECT& area = frame.layout.inset;
+	if (settings.insetPlace == InsetPlace::Nothing)
+		return;
+	if (!IsPage(settings.insetPlace))
+		return DrawMap(context, frame, { area, InsetView(settings, *frame.maps, area), true }, m_InsetCache);
+	if (frame.layout.box)
+		Fill(context, area, frame.maps->ColorOf("page", "background"));
+	if (settings.insetPlace == InsetPlace::Filters)
+		DrawFilters(context, frame);
+	else
+		DrawModeS(context, frame);
+}
+
+// What an aircraft sends of itself, after the photograph of Yeovilton. What EuroScope does not know
+// stays empty.
+void Painter::DrawModeS(HDC context, const Frame& frame)
+{
+	const RECT& area = frame.layout.inset;
+	const MapSet& maps = *frame.maps;
+	const Clip clip(context, area);
+	const int width = WidthOf(area), height = HeightOf(area);
+	const auto down = [&](double share) { return area.top + std::lround(height * share); };
+	const long left = area.left + width / 24, right = area.right - width / 24, value = area.left + width * 3 / 5;
+	Fill(context, { area.left, area.top, area.right, down(0.072) }, maps.ColorOf("page_title", "panel_dim"));
+	{
+		const Pen pen(context, maps.ColorOf("page_line", "panel_line"));
+		Box(context, { left, down(0.105), right, down(0.94) });
+		Line(context, left, down(0.165), right, down(0.165));
+	}
+
+	const std::string& selected = frame.console->Selected();
+	const Target* const target = FindTarget(*frame.traffic, selected.empty() ? frame.under : selected);
+	const bool known = target != nullptr && target->secondary;
+	std::string ident, latitude, longitude, level, speed, track, time;
+	if (known)
+	{
+		ident = target->callsign;
+		latitude = DegreesAndMinutes(target->position.lat, "%02d %05.2f", 'N', 'S');
+		longitude = DegreesAndMinutes(target->position.lon, "%03d %05.2f", 'E', 'W');
+		level = target->modeC ? LevelText(target->flightLevel, 0) : std::string();
+		speed = Format("%d", target->groundSpeed);
+		track = Format("%03d", WholeBearing(target->track));
+		time = Format("%02d:%02d:%02d", frame.time.wHour, frame.time.wMinute, frame.time.wSecond);
+	}
+	const std::pair<const char*, std::string> rows[] = { { "RECEIVER IDENT", "" }, { "Data Source SAC/SIC", "" }, { "", "" },
+		{ "AIRCRAFT IDENT", "" }, { "Mode S Ident", ident }, { "Mode S Address", "" }, { "", "" },
+		{ "AIRCRAFT POSITION", "" }, { "Latitude", latitude }, { "Longitude", longitude }, { "Flight Level", level }, { "Ground speed", speed },
+		{ "True track angle", track }, { "", "" }, { "TIME OF REPORT", "" }, { "Time of validity", time }, { "Time accuracy", "" } };
+	const Color text = maps.ColorOf("page_text", "panel_text"), data = maps.ColorOf("page_value", "panel_value");
+	const Selected font(context, m_Fonts[PageFont]);
+	Write(context, left + 3, down(0.115), "Description", text);
+	Write(context, value, down(0.115), "Parameter", text);
+	double at = 0.175;
+	for (const auto& row : rows)
+	{
+		Write(context, left + 5, down(at), row.first, text);
+		Write(context, value, down(at), row.second, data);
+		at += 0.0445;
+	}
 }
 
 void Painter::DrawFilters(HDC context, const Frame& frame)
@@ -985,8 +1171,8 @@ void Painter::DrawStatus(HDC context, const Frame& frame)
 		Write(context, column, row(2), "Vectors: " + seconds(settings.vector * 60), text);
 		Write(context, left, row(3), Format("Range:  %.1fnm", MeasureRange(frame.view, layout)), data);
 		Write(context, column, row(3), "Rings: " + (settings.rings > 0 ? Format("%dnm", settings.rings) : std::string("OFF")), text);
-		Write(context, left, row(4), settings.primary ? "Primary Ch:1 Radar 1" : "Primary OFF", data);
-		Write(context, left, row(5), "SSR Ch:1 Burrington3A", data);
+		Write(context, left, row(4), settings.primary ? "Primary Ch:1 " + maps.primaryChannel : "Primary OFF", data);
+		Write(context, left, row(5), "SSR Ch:1 " + maps.ssrChannel, data);
 	}
 
 	const int qnh = QnhInUse(settings, frame.status);
@@ -1001,7 +1187,7 @@ void Painter::DrawStatus(HDC context, const Frame& frame)
 	{
 		const Selected font(context, m_Fonts[PanelFont]);
 		Write(context, std::max<long>(end + layout.text / 2, layout.status.left + WidthOf(layout.status) * 53 / 100), row(6.35),
-			Format("TL%03d ", TransitionLevel(qnh)) + QnhTime(settings, frame.status), data);
+			Format("TL%03d ", TransitionLevel(qnh, maps.transitionAltitude, maps.transitionLayer)) + QnhTime(settings, frame.status), data);
 	}
 
 	if (!frame.hasPointer)
@@ -1019,38 +1205,77 @@ void Painter::DrawStatus(HDC context, const Frame& frame)
 		+ DegreesAndMinutes(place.lon, "%03d %05.2f", 'E', 'W'), text, TA_CENTER | TA_TOP);
 }
 
-void Painter::DrawMessages(HDC context, const Frame& frame)
+// Of the box: less of it, as in the photographs of Yeovilton and Southend.
+void Painter::DrawShortStatus(HDC context, const Frame& frame)
 {
 	const Layout& layout = frame.layout;
 	const MapSet& maps = *frame.maps;
-	const Color text = maps.ColorOf("panel_text"), dark = maps.ColorOf("background");
+	const Settings& settings = frame.console->settings;
+	const Clip clip(context, layout.status);
+	const Color data = maps.ColorOf("panel_data"), text = maps.ColorOf("panel_text"), value = maps.ColorOf("panel_value");
+	const long left = layout.status.left + layout.text * 2 / 3, right = layout.status.right - layout.text * 2 / 3;
+	const double pitch = HeightOf(layout.status) / 7.5;
+	const auto row = [&](double number) { return layout.status.top + std::lround(pitch * (number + 0.18)); };
+
+	const char* const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+	const SYSTEMTIME& time = frame.time;
+	const Selected font(context, m_Fonts[PanelFont]);
+	Write(context, left, row(0), Format("%02d:%02d.%02d %02d %s %d (ID:%s)", time.wHour, time.wMinute, time.wSecond, time.wDay,
+		months[std::clamp<int>(time.wMonth, 1, 12) - 1], time.wYear, frame.status.position.empty() ? "--" : frame.status.position.c_str()), data);
+	Write(context, left, row(1), Format("Range:  %.1fnm", MeasureRange(frame.view, layout)), data);
+	Write(context, left, row(2), settings.primary ? "Primary Ch:1 " + maps.primaryChannel : "Primary Ch: STANDBY", data);
+	Write(context, left, row(3), settings.ssr ? "SSR Ch:1 " + maps.ssrChannel : "SSR Ch: STANDBY", data);
+
+	const int qnh = QnhInUse(settings, frame.status);
+	Write(context, left, row(4.4), "QNH:  " + (qnh > 0 ? Format("%04d  TL%03d  ", qnh, TransitionLevel(qnh, maps.transitionAltitude, maps.transitionLayer))
+		+ QnhTime(settings, frame.status) : std::string("----")), data);
+	if (!frame.hasPointer)
+		return;
+	const GeoPoint place = frame.view.ToPlace({ static_cast<double>(frame.pointer.x), static_cast<double>(frame.pointer.y) });
+	Write(context, right, row(5.4), Format("%.1fnm  %03d/%03d", DistanceNm(maps.radar, place),
+		WholeBearing(Bearing(maps.radar, place) + maps.variation), WholeBearing(Bearing(place, maps.radar) + maps.variation)), value, TA_RIGHT | TA_TOP);
+	Write(context, right, row(6.4), DegreesAndMinutes(place.lat, "%02d %05.2f", 'N', 'S') + "  "
+		+ DegreesAndMinutes(place.lon, "%03d %05.2f", 'E', 'W'), text, TA_RIGHT | TA_TOP);
+}
+
+void Painter::DrawFlags(HDC context, const Frame& frame)
+{
+	const Layout& layout = frame.layout;
+	const MapSet& maps = *frame.maps;
+	const Color text = maps.ColorOf("panel_text"), dark = maps.ColorOf("message_text", "background");
 
 	const char* const names[FLAG_COUNT] = { "DF", "SSR", "CCS", "U/C", "O'RIDE" };
+	const Selected font(context, m_Fonts[PanelFont]);
+	for (int i = 0; i < FLAG_COUNT; ++i)
 	{
-		const Selected font(context, m_Fonts[PanelFont]);
-		for (int i = 0; i < FLAG_COUNT; ++i)
-		{
-			const RECT& flag = layout.flags[i];
-			const bool lit = frame.console->FlagLit(i);
-			if (lit)
-				Fill(context, flag, maps.ColorOf("flag_on"));
-			Write(context, (flag.left + flag.right) / 2, (flag.top + flag.bottom - layout.text) / 2 - layout.text / 10, names[i],
-				lit ? dark : text, TA_CENTER | TA_TOP);
-		}
+		const RECT& flag = layout.flags[i];
+		const bool lit = frame.console->FlagLit(i);
+		if (lit)
+			Fill(context, flag, maps.ColorOf("flag_on"));
+		Write(context, (flag.left + flag.right) / 2, (flag.top + flag.bottom - layout.text) / 2 - layout.text / 10, names[i],
+			lit ? dark : text, TA_CENTER | TA_TOP);
 	}
+}
 
+void Painter::DrawMessages(HDC context, const Frame& frame)
+{
+	const Layout& layout = frame.layout;
+	const Clip clip(context, layout.message);
+	const Selected font(context, m_Fonts[PanelBoldFont]);
+	long y = layout.message.top + layout.text / 4;
+	for (const Alert& alert : frame.console->Alerts())
 	{
-		const Clip clip(context, layout.message);
-		const Selected font(context, m_Fonts[PanelBoldFont]);
-		long y = layout.message.top + layout.text / 4;
-		for (const Alert& alert : frame.console->Alerts())
-		{
-			Write(context, layout.message.left + layout.text / 2, y, Format("%02d  %s", alert.number, alert.text.c_str()),
-				maps.ColorOf(alert.warning ? "warning" : "caution"));
-			y += layout.text * 6 / 5;
-		}
+		Write(context, layout.message.left + layout.text / 2, y, Format("%02d  %s", alert.number, alert.text.c_str()),
+			frame.maps->ColorOf(alert.warning ? "warning" : "caution"));
+		y += layout.text * 6 / 5;
 	}
+}
 
+// What the mouse is for now.
+void Painter::DrawPrompt(HDC context, const Frame& frame)
+{
+	const Layout& layout = frame.layout;
+	const Color text = frame.maps->ColorOf("panel_text");
 	const Prompt prompt = frame.console->CurrentPrompt(frame.under, frame.onMenu);
 	const Clip clip(context, layout.prompt);
 	const Selected font(context, m_Fonts[PanelFont]);
@@ -1080,7 +1305,7 @@ void Painter::DrawButton(HDC context, const MapSet& maps, const RECT& area, cons
 	const std::string first = label.substr(0, split);
 	const std::string second = split == std::string::npos ? std::string() : label.substr(split + 1);
 	const long centre = (area.left + area.right) / 2, middle = (area.top + area.bottom) / 2;
-	const Color color = maps.ColorOf(lit ? "background" : dim ? "panel_dim" : "panel_text");
+	const Color color = lit ? maps.ColorOf("message_text", "background") : maps.ColorOf(dim ? "panel_dim" : "panel_text");
 	Write(context, centre, second.empty() ? middle - size * 9 / 16 : middle - size * 9 / 8, first, color, TA_CENTER | TA_TOP);
 	if (!second.empty())
 		Write(context, centre, middle, second, color, TA_CENTER | TA_TOP);

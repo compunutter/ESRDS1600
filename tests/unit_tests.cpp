@@ -1,4 +1,5 @@
 // Checks the parts that need no EuroScope. Give it a sector file to check the real map as well.
+#include "../ESExeter/Airports.hpp"
 #include "../ESExeter/Alerts.hpp"
 #include "../ESExeter/Console.hpp"
 #include "../ESExeter/CrossCursor.hpp"
@@ -547,7 +548,7 @@ static void TestMapEdit(const std::string& folder)
 }
 
 // Whatever is ticked in whatever order, exactly that changes, and the file says the same.
-static void TestAllEdits(const std::string& definitions, const SectorData* sector)
+static void TestAllEdits(const std::string& definitions, const SectorData* sector, int changes = 400)
 {
 	const std::vector<MapPlan> originals = ReadPlans(definitions);
 	std::shared_ptr<const MapSet> maps = BuildMapSet(definitions, originals, sector);
@@ -564,7 +565,8 @@ static void TestAllEdits(const std::string& definitions, const SectorData* secto
 	gather(choices, 0);
 	for (const MapChoice& choice : choices)
 		std::printf("%s: %d\n", choice.label.c_str(), static_cast<int>(choice.children.size()));
-	CHECK(all[0].size() == 12 && all[1].size() > 50 && all[2].size() > 1000);
+	// Exeter has something of every kind. Far away there is less.
+	CHECK(changes < 400 ? all[0].size() > 3 && all[1].size() > 20 && all[2].size() > 100 : all[0].size() == 12 && all[1].size() > 50 && all[2].size() > 1000);
 
 	const std::function<void(const MapChoice&, MapKeys&)> keysOf = [&](const MapChoice& choice, MapKeys& keys)
 	{
@@ -576,7 +578,7 @@ static void TestAllEdits(const std::string& definitions, const SectorData* secto
 	std::mt19937 random(1);
 	const ULONGLONG start = GetTickCount64();
 	int steps = 0;
-	for (; steps < 400 && GetTickCount64() - start < 20000; ++steps)
+	for (; steps < changes && GetTickCount64() - start < 20000; ++steps)
 	{
 		const std::size_t map = random() % maps->plans.size();
 		const std::vector<const MapChoice*>& from = all[steps % 40 == 0 ? 0 : 1 + random() % 2];
@@ -599,7 +601,7 @@ static void TestAllEdits(const std::string& definitions, const SectorData* secto
 			std::printf("%s %s on map %d\n", on ? "Ticking" : "Unticking", choice.label.c_str(), plans[map].number);
 	}
 	std::printf("%d changes in %d ms\n", steps, static_cast<int>(GetTickCount64() - start));
-	CHECK(steps == 400);
+	CHECK(steps == changes);
 }
 
 // The profile names a sector file, one that has been replaced or moved, or none at all.
@@ -685,7 +687,7 @@ static void TestSettings()
 	loaded.Load("Range", "100000");
 	CHECK(loaded.range == 250.0);
 	loaded.Load("Inset", "77");
-	CHECK(loaded.insetPlace == InsetPlace::Filters);
+	CHECK(loaded.insetPlace == InsetPlace::Nothing);
 	CHECK(Settings::Names().size() == settings.Save().size());
 }
 
@@ -1580,9 +1582,19 @@ static void TestAlerts()
 	traffic[2].callsign = "BEE1";
 	status.connected = false;
 	settings.df = true;
-	const std::vector<Alert> alerts = FindAlerts(settings, status, nullptr, traffic);
+	MapSet maps;
+	maps.codes = { { 201, 257 }, { 401, 450 } };
+	const std::vector<Alert> alerts = FindAlerts(settings, status, &maps, traffic);
 	CHECK(alerts.size() == 4 && alerts[0].warning && alerts[0].text == "Warning - RADIO FAIL BEE1");
 	CHECK(Mentions(alerts, "Duplicate Code 0401") && Mentions(alerts, "Network Failed") && Mentions(alerts, "DF Failed"));
+	// The codes are those of the airport.
+	maps.codes = { { 201, 257 } };
+	CHECK(!Mentions(FindAlerts(settings, status, &maps, traffic), "Duplicate"));
+	traffic[0].squawk = traffic[1].squawk = "0257";
+	CHECK(Mentions(FindAlerts(settings, status, &maps, traffic), "Duplicate Code 0257"));
+	maps.codes = { { 5050, 5067 } };
+	traffic[0].squawk = traffic[1].squawk = "5050";
+	CHECK(Mentions(FindAlerts(settings, status, &maps, traffic), "Duplicate Code 5050"));
 	status.sectorFound = false;
 	CHECK(Mentions(FindAlerts(settings, status, nullptr, traffic), "No Sector File"));
 	status.loading = true;
@@ -1607,6 +1619,200 @@ static void TestPicking()
 	CHECK(TargetAt(traffic, settings, view, { 100, 100 }, 3.0).empty());
 	settings.codes[0].out = true;
 	CHECK(TargetAt(traffic, settings, view, { 100, 100 }, 12.0).empty());
+}
+
+static void TestAirportNames()
+{
+	CHECK(IsAirportCode("EGDY") && !IsAirportCode("egdy") && !IsAirportCode("EGD") && !IsAirportCode("EGDYY") && !IsAirportCode("EG1Y") && !IsAirportCode(""));
+	// The files of Exeter keep the names that they had when it was the only airport.
+	CHECK(MapFileOf("EGTE") == "ESExeter_Maps.txt" && ChangesFileOf("EGTE") == "ESExeter_MyMaps.txt");
+	CHECK(MapFileOf("EGDY") == "ESExeter_EGDY.txt" && ChangesFileOf("EGDY") == "ESExeter_EGDY_MyMaps.txt");
+	CHECK(AirportOfFile("C:\\x\\ESExeter_EGDY.txt") == "EGDY" && AirportOfFile("esexeter_egmc.TXT") == "EGMC" && AirportOfFile("ESExeter_Maps.txt") == "EGTE");
+	for (const char* other : { "ESExeter_MyMaps.txt", "ESExeter_EGDY_MyMaps.txt", "ESExeter_EGDY.txt.bak", "ESExeter_.txt", "EGDY.txt", "ESExeter_12AB.txt", "" })
+		CHECK(AirportOfFile(other).empty());
+	CHECK(NameIn("; NAME:no\r\nCOLOUR:x:1:2:3\r\nNAME: Yeovilton \r\n", "EGDY") == "Yeovilton" && NameIn("RADAR:1:2:3\n", "EGDY") == "EGDY");
+	CHECK(FillIn("NAME:{ICAO}\nRADAR:{ICAO}:60\n{ICAO}", "EGHH") == "NAME:EGHH\nRADAR:EGHH:60\nEGHH" && FillIn("", "EGHH").empty());
+
+	const std::vector<AirportName> airports = { { "EGDY", "Yeovilton" }, { "EGMC", "Southend" }, { "EGTE", "Exeter" } };
+	CHECK(AirportOfProfile("C:\\EuroScope\\UK\\Military\\EGDY_RDS1600.prf", airports) == "EGDY");
+	CHECK(AirportOfProfile("C:\\EuroScope\\UK\\Exeter\\Exeter_RDS1600.prf", airports) == "EGTE");
+	CHECK(AirportOfProfile("southend radar.prf", airports) == "EGMC" && AirportOfProfile("My EGMC.prf", airports) == "EGMC");
+	// Only as a word of its own, and only the name of the file.
+	CHECK(AirportOfProfile("Exeters.prf", airports).empty() && AirportOfProfile("XEGDY.prf", airports).empty());
+	CHECK(AirportOfProfile("C:\\EGDY\\Military APC.prf", airports).empty() && AirportOfProfile("", airports).empty() && AirportOfProfile("EGDY.prf", {}).empty());
+}
+
+// What there is in a map file for other airports than Exeter.
+static void TestSite()
+{
+	SectorData sector;
+	const auto square = [](double lat, double lon, double size, bool turned)
+	{
+		std::vector<GeoPoint> corners = { { lat, lon }, { lat + size, lon }, { lat + size, lon + size }, { lat, lon + size } };
+		if (turned)
+			std::reverse(corners.begin(), corners.end());
+		LineGroup lines;
+		for (std::size_t i = 0; i < corners.size(); ++i)
+			lines.push_back({ corners[i], corners[(i + 1) % corners.size()] });
+		return lines;
+	};
+	sector.lines["AIRSPACE:One CTA"] = square(51.0, -2.0, 0.5, false);
+	sector.lines["AIRSPACE:Two CTA"] = square(51.2, -2.2, 0.5, true);
+	// Out of order, one of them the other way round, and open at the end.
+	LineGroup mixed = square(50.5, -2.0, 0.2, false);
+	mixed.pop_back();
+	std::swap(mixed[0], mixed[2]);
+	std::swap(mixed[1].from, mixed[1].to);
+	sector.lines["AIRSPACE:Mixed"] = mixed;
+	sector.lines["AIRSPACE:Far CTA"] = square(40.0, 20.0, 0.5, false);
+	sector.runways["EGXX"] = { { { "04", "22" }, { { 51.0, -2.02 }, { 51.02, -2.0 } } }, { { "08", "26" }, { { 51.01, -2.03 }, { 51.01, -1.99 } } } };
+	sector.points["EGXX"] = { 51.01, -2.01 };
+
+	const std::string start = "COLOUR:a:1:2:3\nCOLOUR:b:4:5:6\nNAME:Somewhere\nRADAR:EGXX:60\nAIRFIELD:EGXX\nRUNWAY:26\nTRANSITION:6000:0\nCODES:0201:0257\nCODES:5050:5067\n"
+		"CHANNEL:PRIMARY:Watchman\nCHANNEL:SSR:Selex\nRINGS:DASH:NUMBERED\nSET:Range:20\nSET:Panel:2\nLAYER:one\n";
+	const std::shared_ptr<const MapSet> maps = BuildMapSet(start
+		+ "FILL:AIRSPACE:One CTA|Two CTA:a:50\nFILL:AIRSPACE:Mixed:b:100\nFILL:AIRSPACE:Far CTA:b:100\nSHAPE:a:40:Triangle:51.0,-2.0:51.1,-2.0:51.0,-1.9\nDISC:b:30:Round:51.0,-2.0:3\n"
+		"CIRCLE:a:SOLID:1:Ring:51.0,-2.0:5\nCIRCLE:a:DOT:2:Part:51.0,-2.0:5:350:30\nLINES:AIRSPACE:* CTA:a:DOT:1\nMARK:LARGE:51.0:-2.0:1800:a\nMARK:TEXT:51.0:-2.0:small:a\n"
+		"RUNWAYS:EGXX:b\nCENTRELINE:EGXX:10:a:5\nAREA:AIRSPACE:One CTA:a:ONE:45\nMAP:1:ALL:one\n", &sector);
+	CHECK(maps->problems.empty());
+	CHECK(maps->title == "Somewhere" && maps->located && Near(maps->radar.lat, 51.01, 1e-6) && maps->radarRange == 60.0);
+	CHECK(maps->runways.size() == 2 && maps->runways[0].ident[0] == "08");
+	CHECK(maps->transitionAltitude == 6000 && maps->transitionLayer == 0 && maps->primaryChannel == "Watchman" && maps->ssrChannel == "Selex");
+	CHECK(maps->codes == (std::vector<std::pair<int, int>>{ { 201, 257 }, { 5050, 5067 } }));
+	CHECK(maps->ringStyle == LineStyle::ShortDash && maps->ringNumbers && maps->usual.size() == 2);
+	const std::vector<MapFill>& fills = maps->layers.at(0).fills;
+	CHECK(fills.size() == 4 && fills[0].rings.size() == 2 && fills[0].percent == 50 && fills[1].rings.size() == 1 && fills[3].percent == 30);
+	const auto area = [](const std::vector<GeoPoint>& ring)
+	{
+		double sum = 0.0;
+		for (std::size_t i = 0; i < ring.size(); ++i)
+			sum += (ring[i].lon - ring[0].lon) * (ring[(i + 1) % ring.size()].lat - ring[0].lat) - (ring[(i + 1) % ring.size()].lon - ring[0].lon) * (ring[i].lat - ring[0].lat);
+		return sum / 2.0;
+	};
+	// The same way round, and with the whole of the area although the lines were mixed.
+	CHECK(Near(area(fills[0].rings[0]), 0.25, 1e-9) && Near(area(fills[0].rings[1]), 0.25, 1e-9) && Near(area(fills[1].rings[0]), 0.04, 1e-9));
+	for (const GeoPoint& edge : fills[3].rings[0])
+		CHECK(Near(DistanceNm({ 51.0, -2.0 }, edge), 3.0, 0.01));
+	const std::vector<MapLine>& lines = maps->layers.at(0).lines;
+	const GeoPoint middle = { 51.0, -2.0 };
+	CHECK(Near(DistanceNm(lines[0].points.front(), lines[0].points.back()), 0.0, 0.001) && Near(DistanceNm(middle, lines[0].points[9]), 5.0, 0.01));
+	CHECK(lines[1].width == 2 && Near(Bearing(middle, lines[1].points.front()), 350.0, 0.1) && Near(Bearing(middle, lines[1].points.back()), 30.0, 0.1));
+	CHECK(maps->layers[0].marks.size() == 2 && maps->layers[0].marks[0].style == TextStyle::Large && maps->layers[0].marks[0].symbol == Symbol::None && maps->layers[0].marks[1].text == "small");
+	CHECK(maps->layers[0].areas.size() == 1 && maps->layers[0].areas[0].percent == 45);
+	// Each can be ticked in the map editor by its own name.
+	for (const char* item : { "One CTA, Two CTA (filled)", "Triangle (filled)", "Round (filled)", "Ring", "Part", "EGXX runways" })
+		CHECK(std::any_of(maps->items.begin(), maps->items.end(), [&](const MapItem& one) { return one.label == item; }));
+
+	// The usual settings of a new display, and those that stay when the display goes to another airport.
+	Console console;
+	console.SetMaps(maps.get());
+	CHECK(console.Usual().range == 20.0 && console.Usual().panel == PanelPlace::Box && console.Usual().map == Settings().map);
+	console.settings.labelText = 130;
+	console.settings.range = 77.0;
+	console.settings.panel = PanelPlace::Right;
+	console.settings.qnh = 1003;
+	console.menuOpen = true;
+	console.StartAgain();
+	CHECK(console.settings.labelText == 130 && console.settings.range == 20.0 && console.settings.panel == PanelPlace::Box && console.settings.qnh == 0 && !console.menuOpen);
+
+	// What is wrong is said, and the rest is there.
+	for (const char* wrong : { "RUNWAY:19", "SET:Nothing:1", "CODES:1", "CHANNEL:OTHER:x", "RINGS:DASH", "TRANSITION:3000" })
+		CHECK(BuildMapSet(start.substr(0, start.find("LAYER:")) + wrong + "\nLAYER:one\nMAP:1:ALL:one\n", &sector)->problems.size() == 1);
+	for (const char* wrong : { "FILL:AIRSPACE:Three CTA:a:50", "FILL:AIRSPACE:One CTA|Three CTA:a:50", "DISC:a:50:Round:51.0:3", "SHAPE:a:50:x:51,-2:rubbish:51,-3", "CIRCLE:a:DOT:1:x:51:5", "RUNWAYS:EGYY:a" })
+		CHECK(BuildMapSet(start + wrong + "\nMAP:1:ALL:one\n", &sector)->problems.size() == 1);
+
+	CHECK(BuildMapSet(start + "IFANY:LINES:AIRSPACE:Three*:a:SOLID:1\nIFANY:FILL:AIRSPACE:Three CTA:a:50\nIFANY:LINES:AIRSPACE:One*:a:SOLID:1\nMAP:1:ALL:one\n", &sector)->problems.empty());
+	CHECK(BuildMapSet(start + "IFANY:LINES:AIRSPACE:One*:a:SOLID:1\nMAP:1:ALL:one\n", &sector)->layers[0].lines.size() == 1);
+
+	// Before the sector file is read it is not known where the radar is, unless the file says so.
+	CHECK(!BuildMapSet(start, nullptr)->located && BuildMapSet("RADAR:50.7:-3.4:60\n", nullptr)->located);
+	// A map file of Exeter from before there were other airports.
+	const std::shared_ptr<const MapSet> old = BuildMapSet("RADAR:50.730280:-3.417222:60\nAIRFIELD:EGTE\nQFE:3\n", nullptr);
+	CHECK(old->title == "Exeter" && old->codes == (std::vector<std::pair<int, int>>{ { 401, 450 } }) && old->ssrChannel == "Burrington3A" && old->primaryChannel == "Radar 1");
+	CHECK(old->transitionAltitude == 3000 && old->transitionLayer == 1000 && old->ringStyle == LineStyle::Dot && !old->ringNumbers && old->usual.empty());
+}
+
+static void TestTransition()
+{
+	// The table in the Exeter vMATS, for every pressure in it.
+	for (int qnh = 941; qnh <= 1060; ++qnh)
+	{
+		const int level = qnh >= 1050 ? 30 : qnh >= 1032 ? 35 : qnh >= 1014 ? 40 : qnh >= 995 ? 45 : qnh >= 977 ? 50 : qnh >= 959 ? 55 : 60;
+		CHECK(TransitionLevel(qnh) == level);
+	}
+	CHECK(TransitionLevel(0) == 0 && TransitionLevel(0, 6000, 0) == 0);
+	// Southend in the photograph.
+	CHECK(TransitionLevel(1019, 6000, 0) == 60 && TransitionLevel(1012, 6000, 0) == 65 && TransitionLevel(1050, 6000, 0) == 60);
+	CHECK(LevelText(3500, 1013) == "035" && LevelText(3500, 1013, 6000) == "A35" && LevelText(6500, 1013, 6000) == "065");
+}
+
+// Every place that the panel can be in, in windows of many sizes.
+static void TestPanelPlaces()
+{
+	const auto inside = [](const RECT& inner, const RECT& outer)
+	{
+		return inner.left >= outer.left && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom;
+	};
+	const auto common = [](const RECT& one, const RECT& other) { RECT both; return IntersectRect(&both, &one, &other) != 0; };
+	for (const SIZE size : { SIZE{ 1920, 1080 }, SIZE{ 1280, 1024 }, SIZE{ 1599, 792 }, SIZE{ 2560, 1440 }, SIZE{ 3840, 2160 }, SIZE{ 1080, 1920 }, SIZE{ 900, 700 } })
+		for (int text : { 100, 150, 200 })
+		{
+			const RECT screen = { 0, 28, size.cx, 28 + size.cy };
+			Settings settings;
+			settings.panelText = text;
+			const Layout left = MakeLayout(screen, settings);
+			settings.panel = PanelPlace::Right;
+			const Layout right = MakeLayout(screen, settings);
+			CHECK(WidthOf(left.panel) == WidthOf(right.panel) && HeightOf(left.panel) == HeightOf(right.panel) && left.text == right.text);
+			CHECK(left.tall || (left.panel.left == 0 && right.panel.right == size.cx));
+			CHECK(inside(right.menu, right.panel) && inside(right.inset, right.panel) && inside(right.status, right.panel) && right.Pieces().size() == 1);
+			CHECK(left.Centre().x == right.Centre().x && left.Radius() == right.Radius());
+			settings.panel = PanelPlace::Box;
+			settings.insetPlace = InsetPlace::ModeS;
+			const Layout box = MakeLayout(screen, settings), open = MakeLayout(screen, settings, true);
+			CHECK(box.box && box.panel.right == size.cx && box.panel.bottom == 28 + size.cy && box.inset.left == 0 && box.inset.top == 28);
+			CHECK(box.Pieces().size() == 2 && open.Pieces().size() == 4 && WidthOf(box.menu) == 0);
+			CHECK(inside(open.menu, screen) && inside(open.prompt, screen) && open.menu.bottom == open.panel.top && open.prompt.bottom == open.menu.top);
+			CHECK(!common(box.panel, box.inset) && inside(box.message, box.panel) && inside(box.flags[FLAG_COUNT - 1], box.panel));
+			for (const RECT& cell : open.cells)
+				CHECK(inside(cell, open.menu) && WidthOf(cell) > 40 && HeightOf(cell) > 25);
+			const POINT middle = { (open.menu.left + open.menu.right) / 2, (open.menu.top + open.menu.bottom) / 2 };
+			CHECK(open.IsOnPanel(middle) && !box.IsOnPanel(middle) && open.TouchesPanel(open.menu) && !box.TouchesPanel(open.cells[5]));
+			settings.insetPlace = InsetPlace::Nothing;
+			CHECK(MakeLayout(screen, settings).Pieces().size() == 1);
+		}
+}
+
+// The map file of each airport that came with the plugin, and the one for all others.
+static void TestAirportFile(const std::string& folder, const std::string& airport, const SectorData* sector, bool blank = false)
+{
+	std::string definitions;
+	CHECK(ReadWholeFile(folder + "\\" + (blank ? "ESExeter_Blank.txt" : MapFileOf(airport)), definitions));
+	if (blank)
+		definitions = FillIn(definitions, airport);
+	const std::shared_ptr<const MapSet> maps = BuildMapSet(definitions, sector);
+	for (const std::string& problem : maps->problems)
+		std::printf("%s: %s\n", airport.c_str(), problem.c_str());
+	CHECK(maps->problems.empty() && maps->airfieldName == airport && maps->located && !maps->runways.empty() && !maps->maps.empty());
+	CHECK(maps->title == NameIn(definitions, airport) && (blank || !maps->codes.empty()));
+	Console console;
+	console.SetMaps(maps.get());
+	CHECK(maps->Find(console.Usual().map) != nullptr);
+	// All that is drawn has a colour, or white would come of it.
+	for (const char* name : { "background", "panel_line", "panel_dim", "panel_text", "panel_data", "panel_value", "flag_on", "caution", "warning", "compass", "compass_text",
+		"ring", "ssr", "vector", "paint", "paint_edge", "trail", "bearing", "df", "cursor", "coast", "airway", "cta", "base", "danger", "danger_active", "zone", "smaa",
+		"centreline", "fix", "fix_minor", "approach", "place" })
+		CHECK(maps->colors.count(name) == 1);
+	// The fixes of a runway are chosen on the display.
+	std::vector<bool> used;
+	for (const MapLayer& layer : maps->layers)
+		used.push_back(!layer.runway.empty());
+	for (const VideoMap& map : maps->maps)
+		for (std::size_t layer : map.layers)
+			used[layer] = true;
+	CHECK(std::find(used.begin(), used.end(), false) == used.end());
+	if (airport != FIRST_AIRPORT)
+		TestAllEdits(definitions, sector, 100);
 }
 
 int main(int count, char** arguments)
@@ -1637,6 +1843,10 @@ int main(int count, char** arguments)
 	TestWebSocket();
 	TestAlerts();
 	TestPicking();
+	TestAirportNames();
+	TestSite();
+	TestTransition();
+	TestPanelPlaces();
 
 	if (count > 2)
 	{
@@ -1649,6 +1859,11 @@ int main(int count, char** arguments)
 			std::printf("%s\n", problem.c_str());
 		CHECK(maps->problems.empty());
 		TestAllEdits(definitions, sector.get());
+		const std::string folder = DirectoryOf(arguments[2]);
+		for (const char* airport : { "EGTE", "EGDY", "EGMC", "EGNV" })
+			TestAirportFile(folder, airport, sector.get());
+		for (const char* airport : { "EGHH", "EGPE", "EGJJ" })
+			TestAirportFile(folder, airport, sector.get(), true);
 		CHECK(maps->Find(4) != nullptr && maps->Find(4)->name == "STD 40 MILE PLUS");
 		CHECK(maps->qfe == 3 && maps->airfieldName == "EGTE" && Near(maps->airfield.lat, EXETER.lat, 1e-4));
 		std::size_t used = 0;

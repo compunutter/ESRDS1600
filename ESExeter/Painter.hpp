@@ -97,8 +97,8 @@ public:
 	const std::vector<Hit>& Hits() const { return m_Hits; }
 
 private:
-	enum Font { NameFont, NameBoldFont, CompassFont, MapBoldFont, LabelFont, PanelFont, PanelBoldFont, QnhFont, CursorFont, EntryFont,
-		ButtonFont, WindowFont, WindowBoldFont, FilterFont, FONT_COUNT };
+	enum Font { NameFont, NameBoldFont, CompassFont, MapBoldFont, MapLargeFont, LabelFont, PanelFont, PanelBoldFont, QnhFont, CursorFont, EntryFont,
+		ButtonFont, WindowFont, WindowBoldFont, FilterFont, PageFont, FONT_COUNT };
 
 	struct Scope		// one of the two pictures of the map
 	{
@@ -113,6 +113,8 @@ private:
 	void DrawRings(HDC context, const Frame& frame, const Scope& scope);
 	void DrawCompass(HDC context, const Frame& frame, const Scope& scope);
 	void DrawMark(HDC context, POINT at, const MapMark& mark);
+	HFONT FontOf(const MapMark& mark) const;
+	int SizeOf(const MapMark& mark) const;
 	RECT AreaOf(HDC context, POINT at, const MapMark& mark) const;
 	void DrawBearings(HDC context, const Frame& frame, const Scope& scope);
 	void DrawBearingLine(HDC context, const Frame& frame, const Scope& scope, const GeoPoint& from, const GeoPoint& to);
@@ -121,9 +123,15 @@ private:
 	void DrawTarget(HDC context, const Frame& frame, const Scope& scope, const Target& target);
 	void DrawLabel(HDC context, const Frame& frame, const Scope& scope, const Target& target, POINT plot, bool full);
 	void DrawPanel(HDC context, const Frame& frame);
+	void DrawBox(HDC context, const Frame& frame);
+	void DrawInset(HDC context, const Frame& frame);
 	void DrawFilters(HDC context, const Frame& frame);
+	void DrawModeS(HDC context, const Frame& frame);
 	void DrawStatus(HDC context, const Frame& frame);
+	void DrawShortStatus(HDC context, const Frame& frame);
 	void DrawMessages(HDC context, const Frame& frame);
+	void DrawFlags(HDC context, const Frame& frame);
+	void DrawPrompt(HDC context, const Frame& frame);
 	void DrawMenu(HDC context, const Frame& frame);
 	void DrawButton(HDC context, const MapSet& maps, const RECT& area, const std::string& label, int size, bool lit, bool dim = false);
 	void DrawInstrument(HDC context, const Frame& frame, Instrument instrument);

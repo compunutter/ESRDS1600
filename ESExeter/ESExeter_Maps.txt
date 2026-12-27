@@ -1,4 +1,5 @@
-; Video maps and colours of the Exeter radar display.
+; Video maps and colours of the Exeter radar display. The other airports have files like this one, as
+; ESExeter_EGDY.txt for Yeovilton.
 ;
 ; This file is built into the plugin. To change something without a compiler, put a copy of it
 ; beside ESExeter.dll and edit that: the copy is then used instead.
@@ -14,6 +15,12 @@
 ;                                                   and the range and bearing of the cursor start from
 ;   AIRFIELD:icao                                   for the inset and the direction finder
 ;   QFE:hPa                                         how much less than the QNH it is
+;   NAME:text                                       what the airport is called
+;   TRANSITION:altitude:layer                       the transition altitude, and by how many feet the
+;                                                   transition level has to be above it
+;   CODES:first:last                                the codes that are given out here, for the warning of
+;                                                   two aircraft with the same one
+;   CHANNEL:PRIMARY|SSR:text                        the name of a radar on the panel
 ;   LAYER:name                                      starts a layer. With :runway after the name it is one
 ;                                                   of the RNP fixes, which are chosen on the display
 ;   LINES:section:group:colour:SOLID|DASH|DOT:width section is GEO, AIRSPACE, AIRWAY, SID or STAR
@@ -83,8 +90,14 @@ COLOUR:mast:206:120:206
 ; The radar head is the Exeter entry of the [RADAR] section in the UK .ese file.
 RADAR:50.730280:-3.417222:60
 AIRFIELD:EGTE
+NAME:Exeter
 ; From the Exeter vMATS.
 QFE:3
+TRANSITION:3000:1000
+; Those of Exeter in the UK sector file.
+CODES:0401:0450
+CHANNEL:PRIMARY:Radar 1
+CHANNEL:SSR:Burrington3A
 
 ; ---- layers ------------------------------------------------------------------------------
 LAYER:coast

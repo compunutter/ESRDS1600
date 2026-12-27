@@ -1,6 +1,7 @@
 #include "Console.hpp"
 
 #include "Label.hpp"
+#include "Paths.hpp"
 #include "TextLines.hpp"
 
 #include <algorithm>
@@ -293,6 +294,13 @@ std::vector<Cell> Console::Cells() const
 		cells[0] = { "RESTORE", Action::Restore };
 		break;
 
+	case Page::Airport:
+		for (std::size_t i = 0; i < m_Airports.size() && i < 14; ++i)
+			cells[i] = { m_Airports[i].code + "\n" + Capitals(m_Airports[i].name).substr(0, 10), Action::SetAirport, static_cast<double>(i),
+				m_Maps != nullptr && m_Airports[i].code == m_Maps->airfieldName };
+		cells[14] = GoTo("ENG", Page::Engineering);
+		break;
+
 	case Page::Engineering:
 		cells[0] = GoTo("RANGE", Page::Range);
 		cells[1] = GoTo("RINGS", Page::Rings);
@@ -300,6 +308,9 @@ std::vector<Cell> Console::Cells() const
 		cells[3] = { "WIND", Action::ToggleInstrument, static_cast<double>(Instrument::Wind), settings.wind };
 		cells[4] = { "PRESSURE", Action::ToggleInstrument, static_cast<double>(Instrument::Pressure), settings.pressure };
 		cells[5] = { "RVR", Action::ToggleInstrument, static_cast<double>(Instrument::Rvr), settings.rvr };
+		cells[6] = GoTo("AIRPORT", Page::Airport);
+		if (m_Maps != nullptr)
+			cells[6].text += "\n" + m_Maps->airfieldName;
 		break;
 
 	case Page::Top:
@@ -312,6 +323,10 @@ std::vector<Cell> Console::Cells() const
 			m_Pointer == Pointer::Inset || settings.insetPlace == InsetPlace::Point };
 		choices(4, Action::SetInsetRange, { 3, 5, 8, 12, 20 }, settings.insetRange, "nm");
 		cells[12] = { "FILTERS", Action::SetInset, static_cast<double>(InsetPlace::Filters), settings.insetPlace == InsetPlace::Filters };
+		cells[13] = { "MODE S", Action::SetInset, static_cast<double>(InsetPlace::ModeS), settings.insetPlace == InsetPlace::ModeS };
+		// Only on a display where nothing need be there.
+		if (settings.panel == PanelPlace::Box || settings.insetPlace == InsetPlace::Nothing)
+			cells[11] = { "OFF", Action::SetInset, static_cast<double>(InsetPlace::Nothing), settings.insetPlace == InsetPlace::Nothing };
 		cells[14] = GoTo("MAP", Page::InsetMap);
 		break;
 
@@ -347,6 +362,7 @@ void Console::Go(Page page)
 	m_Entry.clear();
 	m_Error.clear();
 	m_Pointer = Pointer::Select;
+	menuOpen = menuOpen || HasKeypad();
 }
 
 void Console::Ask(Request::Kind kind, const std::string& callsign, const GeoPoint& centre)
@@ -434,6 +450,10 @@ void Console::Do(const Cell& cell)
 		m_Requests.back().order = static_cast<Order>(whole);
 		break;
 	case Action::Deselect: Select(std::string()); break;
+	case Action::SetAirport:
+		Ask(Request::Kind::Airport);
+		m_Requests.back().airport = m_Airports[whole].code;
+		break;
 	}
 }
 
@@ -450,29 +470,39 @@ void Console::StepRange(int direction)
 	Ask(Request::Kind::Range);
 }
 
+Settings Console::Usual() const
+{
+	Settings usual;
+	if (m_Maps != nullptr)
+		for (const auto& setting : m_Maps->usual)
+			usual.Load(setting.first, setting.second);
+	return usual;
+}
+
+void Console::StartAgain()
+{
+	const Settings before = settings;
+	settings = Usual();
+	settings.TakeLooks(before);
+	offsets.clear();
+	m_Lines.clear();
+	m_Selected.clear();
+	m_Acknowledged.clear();
+	Go(Page::Main);
+	menuOpen = false;
+}
+
 // All that the menu sets, but not what is true of today, nor the looks of the display.
 void Console::Restore()
 {
 	const Settings before = settings;
-	settings = Settings();
+	settings = Usual();
+	settings.TakeLooks(before);
+	settings.panel = before.panel;
+	settings.compass = before.compass;
 	settings.qnh = before.qnh;
 	settings.qnhTime = before.qnhTime;
 	settings.dangerAreas = before.dangerAreas;
-	settings.font = before.font;
-	settings.panelText = before.panelText;
-	settings.mapText = before.mapText;
-	settings.labelText = before.labelText;
-	settings.smooth = before.smooth;
-	settings.cross = before.cross;
-	settings.clutter = before.clutter;
-	settings.monitor = before.monitor;
-	settings.windSize = before.windSize;
-	for (const InstrumentSettings& instrument : INSTRUMENTS)
-	{
-		settings.*instrument.shown = before.*instrument.shown;
-		settings.*instrument.x = before.*instrument.x;
-		settings.*instrument.y = before.*instrument.y;
-	}
 	offsets.clear();
 	Go(Page::Main);
 	if (m_Maps != nullptr)
@@ -586,6 +616,15 @@ void Console::Accept()
 
 bool Console::Command(const std::string& word, const std::string& value)
 {
+	const bool open = menuOpen;
+	const bool known = Obey(word, value);
+	// What was refused is still on the keypad, with the reason in the prompt.
+	menuOpen = open || HasKeypad();
+	return known;
+}
+
+bool Console::Obey(const std::string& word, const std::string& value)
+{
 	for (int i = 0; i < CODE_FILTERS; ++i)
 	{
 		if (word != "cf" + std::to_string(i + 1))
@@ -621,7 +660,6 @@ bool Console::Command(const std::string& word, const std::string& value)
 		Go(candidate.second);
 		for (char key : value)
 			PressKey(key);
-		// What was refused is still on the keypad, with the reason in the prompt.
 		Accept();
 		return true;
 	}

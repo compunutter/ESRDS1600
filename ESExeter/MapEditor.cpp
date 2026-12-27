@@ -143,7 +143,7 @@ bool MapEditor::Make(HWND owner)
 	GetMonitorInfoA(MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST), &monitor);
 	const RECT& work = monitor.rcWork;
 	const int width = std::min(place.right - place.left, work.right - work.left), height = std::min(place.bottom - place.top, work.bottom - work.top);
-	m_Window = CreateWindowExA(WS_EX_TOOLWINDOW, WINDOW_CLASS, "Exeter Radar - Edit Maps", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
+	m_Window = CreateWindowExA(WS_EX_TOOLWINDOW, WINDOW_CLASS, Title().c_str(), WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
 		std::clamp(place.left, work.left, work.right - width), std::clamp(place.top, work.top, work.bottom - height), width, height,
 		owner, NULL, ThisModule(), this);
 	if (m_Window == NULL)
@@ -445,11 +445,17 @@ void MapEditor::SetMaps(std::shared_ptr<const MapSet> maps, std::shared_ptr<cons
 	m_Originals = originals;
 	if (m_Window == NULL || m_Asking)
 		return;
+	SetWindowTextA(m_Window, Title().c_str());
 	m_Before.clear();
 	m_Choices = ListChoices(*m_Maps, m_Sector.get());
 	const int number = m_Number;
 	m_Number = 0;
 	Choose(number);
+}
+
+std::string MapEditor::Title() const
+{
+	return (m_Maps == nullptr ? std::string() : m_Maps->title + " ") + "Radar - Edit Maps";
 }
 
 void MapEditor::Tell(const std::string& text)

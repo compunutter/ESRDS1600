@@ -1,15 +1,13 @@
 #include "Alerts.hpp"
 
+#include <algorithm>
+#include <cstdio>
 #include <map>
 
 namespace ESExeter
 {
 namespace
 {
-
-// The codes that Exeter gives out. Two aircraft with one of these is a mistake.
-const int FIRST_CODE = 401;
-const int LAST_CODE = 450;
 
 // Only 28 is known from the real display. The other numbers are made up.
 const int EMERGENCY = 1, DUPLICATE_CODE = 12, NETWORK_FAILED = 28, DF_FAILED = 31, MAP_FAILED = 41;
@@ -37,12 +35,18 @@ std::vector<Alert> FindAlerts(const Settings& settings, const Status& status, co
 		if (meaning != nullptr)
 			alerts.push_back({ EMERGENCY, true, std::string("Warning - ") + meaning + " " + target.callsign });
 		const int code = CodeOf(target.squawk);
-		if (code >= FIRST_CODE && code <= LAST_CODE)
+		// Two aircraft with one of the codes that are given out here is a mistake.
+		if (maps != nullptr && std::any_of(maps->codes.begin(), maps->codes.end(),
+			[&](const std::pair<int, int>& range) { return code >= range.first && code <= range.second; }))
 			++own[code];
 	}
 	for (const auto& code : own)
 		if (code.second > 1)
-			alerts.push_back({ DUPLICATE_CODE, false, "Caution - Duplicate Code 0" + std::to_string(code.first) });
+		{
+			char text[40];
+			std::snprintf(text, sizeof text, "Caution - Duplicate Code %04d", code.first);
+			alerts.push_back({ DUPLICATE_CODE, false, text });
+		}
 	if (!status.connected)
 		alerts.push_back({ NETWORK_FAILED, false, "Caution - Network Failed" });
 	if (settings.df && !status.dfConnected)

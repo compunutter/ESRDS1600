@@ -139,7 +139,7 @@ PressureReadings ReadingsOf(const Weather& weather, const MapSet& maps)
 		readings.fields[0][1] = hectopascals(weather.qnh);
 		if (maps.qfe > 0)
 			readings.fields[1][1] = hectopascals(weather.qnh - maps.qfe);
-		readings.fields[2][1] = std::to_string(TransitionLevel(weather.qnh));
+		readings.fields[2][1] = std::to_string(TransitionLevel(weather.qnh, maps.transitionAltitude, maps.transitionLayer));
 	}
 	return readings;
 }

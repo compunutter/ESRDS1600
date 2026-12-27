@@ -8,7 +8,8 @@ namespace ESExeter
 {
 
 enum class LabelSide { NorthEast, SouthEast, SouthWest, NorthWest };
-enum class InsetPlace { FirstFinal, SecondFinal, Airfield, Point, Filters };		// the last is the filter page in place of a map
+enum class InsetPlace { FirstFinal, SecondFinal, Airfield, Point, Filters, ModeS, Nothing };		// two of them are pages in place of a map
+enum class PanelPlace { Left, Right, Box };		// or only the status, in the lower right corner
 enum class RnpFixes { Automatic, First, Second, Both, Off };		// automatic is the runway in use
 
 // To choose from. The number is what is saved, so new ones go at the end.
@@ -78,6 +79,8 @@ struct Settings
 	bool cross = false;				// the cursor of the real display in place of the arrow
 	bool clutter = false;			// stray echoes on the primary radar
 	bool monitor = false;			// no wider than the 16:10 monitor in the photographs
+	PanelPlace panel = PanelPlace::Left;
+	bool compass = true;			// round the edge of the map
 
 	bool wind = false;				// the wind display
 	double windX = 1.0;				// its place, as a share of the room for it
@@ -94,6 +97,9 @@ struct Settings
 	void Load(const std::string& name, const std::string& value);
 
 	static const std::vector<std::string>& Names();
+
+	// The looks and the displays beside the radar, but not what goes with an airport.
+	void TakeLooks(const Settings& other);
 };
 
 // The displays that stand beside the radar at Exeter.
@@ -106,6 +112,9 @@ struct InstrumentSettings
 	double Settings::*x;
 	double Settings::*y;
 };
+
+// Whether the inset has a page in place of a map.
+inline bool IsPage(InsetPlace place) { return place == InsetPlace::Filters || place == InsetPlace::ModeS; }
 
 const InstrumentSettings INSTRUMENTS[] = {
 	{ "wind", &Settings::wind, &Settings::windX, &Settings::windY },

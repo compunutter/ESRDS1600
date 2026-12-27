@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ESExeter
@@ -27,9 +28,9 @@ struct MapItem
 	std::string line;				// of the map file, that shows this and nothing else
 };
 
-enum class LineStyle { Solid, Dash, Dot };
+enum class LineStyle { Solid, Dash, Dot, ShortDash };		// the last is that of the range rings
 enum class Symbol { None, Fix, FilledFix, Ndb, Field, Town, Strip, Vrp, Mast };		// without one, the text is in its place
-enum class TextStyle { None, Plain, Bold };
+enum class TextStyle { None, Plain, Bold, Large };
 enum class TextSide { Right, Above, Below, BelowLeft };		// of the symbol
 
 struct MapLine
@@ -58,8 +59,18 @@ struct MapArea
 {
 	std::string name;
 	Color color = 0;
+	int percent = 100;				// how much it hides of what is under it
 	std::vector<GeoPoint> corners;
 	std::size_t number = 0;			// its place in MapSet::areas
+	std::size_t item = 0;
+};
+
+// Filled at all times.
+struct MapFill
+{
+	Color color = 0;
+	int percent = 100;
+	std::vector<std::vector<GeoPoint>> rings;	// all go round the same way, so that where two overlap is filled once
 	std::size_t item = 0;
 };
 
@@ -71,6 +82,7 @@ struct MapLayer
 	std::vector<MapLine> lines;
 	std::vector<MapMark> marks;
 	std::vector<MapArea> areas;
+	std::vector<MapFill> fills;
 	std::vector<std::size_t> items;	// that are in it, each of them once
 };
 
@@ -100,7 +112,8 @@ struct VideoMap
 	std::set<std::size_t> without;				// items
 };
 
-// Everything on the display that does not move, made from the map file and the sector file.
+// Everything on the display that does not move, and what else is particular to an airport, made from
+// its map file and the sector file. What the map file does not say is as at Exeter.
 struct MapSet
 {
 	std::map<std::string, Color> colors;
@@ -112,15 +125,27 @@ struct MapSet
 	std::vector<Runway> runways;
 	std::vector<std::string> approaches;		// the runways that have a layer
 	std::vector<std::string> areas;				// names of the areas that can be active
-	std::string airfieldName;
+	std::string airfieldName;			// its ICAO code
+	std::string title;					// its name for the user, as "Exeter"
 	GeoPoint airfield;
 	int qfe = 0;						// hPa less than the QNH; 0 is not known
 	GeoPoint radar;
 	double radarRange = 60.0;
+	bool located = false;				// the place of the radar is known
+	int transitionAltitude = 3000;		// feet
+	int transitionLayer = 1000;			// feet that there are at least between it and the transition level
+	std::vector<std::pair<int, int>> codes;		// the first and the last of each range that is given out here
+	std::string primaryChannel = "Radar 1";
+	std::string ssrChannel;
+	LineStyle ringStyle = LineStyle::Dot;
+	bool ringNumbers = false;
+	std::vector<std::pair<std::string, std::string>> usual;		// settings that a new display has
 	double variation = 1.0;				// degrees, west positive
 	std::vector<std::string> problems;	// names that were not found, and lines that make no sense
 
 	Color ColorOf(const std::string& name) const;
+	// For something that not every airport has a colour of its own for.
+	Color ColorOf(const std::string& name, const std::string& otherwise) const;
 	const VideoMap* Find(int number) const;
 };
 

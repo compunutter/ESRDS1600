@@ -9,7 +9,7 @@ namespace ESExeter
 namespace
 {
 
-const double FEET_PER_HPA = 27.3;
+const double FEET_PER_HPA = 27.3, STANDARD_HPA = 1013.25;
 const int STEADY_FPM = 300;
 
 std::string Format(const char* format, int value)
@@ -28,23 +28,24 @@ int Hundreds(int feet)
 
 int AltitudeFrom(int flightLevel, int qnh)
 {
-	return flightLevel + static_cast<int>(std::lround((qnh - 1013.25) * FEET_PER_HPA));
+	return flightLevel + static_cast<int>(std::lround((qnh - STANDARD_HPA) * FEET_PER_HPA));
 }
 
-// The table in the Exeter vMATS.
-int TransitionLevel(int qnh)
+// With the altitude and the layer of Exeter this is the table in its vMATS.
+int TransitionLevel(int qnh, int altitude, int layer)
 {
 	if (qnh <= 0)
 		return 0;
-	return qnh >= 1050 ? 30 : qnh >= 1032 ? 35 : qnh >= 1014 ? 40 : qnh >= 995 ? 45 : qnh >= 977 ? 50 : qnh >= 959 ? 55 : 60;
+	const double lowest = (altitude + layer - (qnh - STANDARD_HPA) * FEET_PER_HPA) / 500.0;
+	return std::max(static_cast<int>(std::ceil(lowest)) * 5, altitude / 100);
 }
 
-std::string LevelText(int flightLevel, int qnh)
+std::string LevelText(int flightLevel, int qnh, int transitionAltitude)
 {
 	if (qnh > 0)
 	{
 		const int altitude = Hundreds(AltitudeFrom(flightLevel, qnh));
-		if (altitude <= TRANSITION_ALTITUDE / 100)
+		if (altitude <= transitionAltitude / 100)
 			return altitude < 0 ? Format("A-%02d", -altitude) : Format("A%02d", altitude);
 	}
 	const int level = Hundreds(flightLevel);
@@ -106,7 +107,7 @@ bool HidesCodes(const Settings& settings)
 	return out || (chosen && !all);
 }
 
-Label MakeLabel(const Target& target, const Settings& settings, int qnh, bool full)
+Label MakeLabel(const Target& target, const Settings& settings, int qnh, bool full, int transitionAltitude)
 {
 	Label label;
 	if (IsFiltered(target, settings) && !full && !IsEmergency(target) && !target.mine && !target.offered)
@@ -119,7 +120,7 @@ Label MakeLabel(const Target& target, const Settings& settings, int qnh, bool fu
 	const bool named = settings.conversion && !settings.unconverted && target.correlated && !target.callsign.empty();
 	label.lines.push_back({ LabelLine::Kind::Name, named ? target.callsign : target.squawk });
 	if (target.modeC)
-		label.lines.push_back({ LabelLine::Kind::Level, LevelText(target.flightLevel, qnh),
+		label.lines.push_back({ LabelLine::Kind::Level, LevelText(target.flightLevel, qnh, transitionAltitude),
 			target.verticalSpeed >= STEADY_FPM ? Trend::Up : target.verticalSpeed <= -STEADY_FPM ? Trend::Down : Trend::Level });
 	if (settings.speed || full)
 		label.lines.push_back({ LabelLine::Kind::Speed, Format("G%d", target.groundSpeed) });
@@ -132,7 +133,7 @@ Label MakeLabel(const Target& target, const Settings& settings, int qnh, bool fu
 		if (!target.destination.empty())
 			plan += (plan.empty() ? "" : " ") + target.destination;
 		if (target.clearedLevel > 0)
-			plan += (plan.empty() ? "" : " ") + (target.clearedLevel <= TRANSITION_ALTITUDE
+			plan += (plan.empty() ? "" : " ") + (target.clearedLevel <= transitionAltitude
 				? Format("A%02d", Hundreds(target.clearedLevel)) : Format("%03d", Hundreds(target.clearedLevel)));
 		if (!plan.empty())
 			label.lines.push_back({ LabelLine::Kind::Plan, plan });

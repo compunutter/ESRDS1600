@@ -98,6 +98,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Airports.cpp" />
     <ClCompile Include="Alerts.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="CrossCursor.cpp" />
@@ -121,6 +122,7 @@
     <ClCompile Include="Instruments.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Airports.hpp" />
     <ClInclude Include="Alerts.hpp" />
     <ClInclude Include="Console.hpp" />
     <ClInclude Include="CrossCursor.hpp" />
@@ -151,6 +153,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="ESExeter.def" />
+    <None Include="ESExeter_Blank.txt" />
+    <None Include="ESExeter_EGDY.txt" />
+    <None Include="ESExeter_EGMC.txt" />
+    <None Include="ESExeter_EGNV.txt" />
     <None Include="ESExeter_Maps.txt" />
   </ItemGroup>
   <ItemGroup>

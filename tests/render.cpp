@@ -1,6 +1,6 @@
 // Draws the display to a bitmap, with traffic like that in the 2019 photograph.
 //   render <sector file> <map file> <output.bmp> [width height] [option=value ...]
-// Options are the names in Settings.cpp, and window, metar, arrivals (a runway), press (a button), entry, qnh, select, under, menu, offline, transmit, line and pointer=x,y.
+// Options are the names in Settings.cpp, and window, metar, arrivals (a runway), press (a button), entry, qnh, select, under, menu, open, offline, transmit, line and pointer=x,y.
 #include "../ESExeter/Painter.hpp"
 #include "../ESExeter/Paths.hpp"
 #include "../ESExeter/TextLines.hpp"
@@ -14,9 +14,10 @@ using namespace ESExeter;
 namespace
 {
 
+GeoPoint field = { 50.734167, -3.413889 };		// that the traffic is about: Exeter, unless the maps are of another airport
+
 Target Make(const char* callsign, const char* squawk, double bearing, double distance, double track, int speed, int level, int rate)
 {
-	const GeoPoint field = { 50.734167, -3.413889 };
 	Target target;
 	target.callsign = callsign;
 	target.squawk = squawk;
@@ -53,7 +54,7 @@ Traffic Example()
 	traffic[6].destination = "LEMG";
 	traffic[6].clearedLevel = 19000;
 	Target bird;
-	bird.position = Destination({ 50.734167, -3.413889 }, 205, 24);
+	bird.position = Destination(field, 205, 24);
 	bird.primary = true;
 	bird.callsign = "~1";
 	traffic.push_back(bird);
@@ -98,8 +99,12 @@ int main(int count, char** arguments)
 	for (const std::string& problem : maps->problems)
 		std::printf("problem: %s\n", problem.c_str());
 
+	if (maps->airfieldName != FIRST_AIRPORT)
+		field = maps->airfield;
+
 	Console console;
 	console.SetMaps(maps.get());
+	console.settings = console.Usual();
 	SettingsWindow window;
 	Frame frame;
 	frame.window = &window;
@@ -135,6 +140,8 @@ int main(int count, char** arguments)
 			frame.under = value;
 		else if (name == "menu")
 			frame.onMenu = true;
+		else if (name == "open")
+			console.menuOpen = true;
 		else if (name == "press")
 			console.Press(std::atoi(value.c_str()));
 		else if (name == "entry")
@@ -158,7 +165,7 @@ int main(int count, char** arguments)
 	}
 
 	const RECT area = { 0, 0, width, height };
-	frame.layout = MakeLayout(area, console.settings);
+	frame.layout = MakeLayout(area, console.settings, console.menuOpen);
 	// EuroScope's projection for this sector file: 60 and 36.06 nm to a degree.
 	const double scale = frame.layout.Radius() / console.settings.range;
 	const POINT middle = frame.layout.Centre();

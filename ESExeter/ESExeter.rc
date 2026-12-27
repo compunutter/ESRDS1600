@@ -3,6 +3,12 @@
 
 IDR_MAPS RCDATA "ESExeter_Maps.txt"
 
+// The map files of the other airports, by their codes, and one for all that have none.
+EGDY RCDATA "ESExeter_EGDY.txt"
+EGMC RCDATA "ESExeter_EGMC.txt"
+EGNV RCDATA "ESExeter_EGNV.txt"
+BLANK RCDATA "ESExeter_Blank.txt"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 0,2,1,0
  PRODUCTVERSION 0,2,1,0
@@ -17,7 +23,7 @@ BEGIN
         BLOCK "040904E4"
         BEGIN
             VALUE "CompanyName", "George Complin"
-            VALUE "FileDescription", "Exeter radar display for EuroScope"
+            VALUE "FileDescription", "RDS1600 radar display for EuroScope"
             VALUE "FileVersion", "0.2.1.0"
             VALUE "InternalName", "ESExeter.dll"
             VALUE "LegalCopyright", "Copyright (C) 2026 George Complin"

@@ -37,7 +37,11 @@ const Choice CHOICES[] = {
 	{ "Screen", &Settings::monitor, "FULL", "16:10" },
 	{ "Wind", &Settings::wind, "OFF", "ON" },
 	{ "Pressure", &Settings::pressure, "OFF", "ON" },
-	{ "RVR", &Settings::rvr, "OFF", "ON" } };
+	{ "RVR", &Settings::rvr, "OFF", "ON" },
+	{ "Compass", &Settings::compass, "OFF", "ON" } };
+
+const char* const PANELS[] = { "LEFT", "RIGHT", "BOX" };
+const int PANEL_CHOICES = sizeof PANELS / sizeof PANELS[0];
 
 const std::size_t SIZE_COUNT = sizeof SIZES / sizeof SIZES[0], CHOICE_COUNT = sizeof CHOICES / sizeof CHOICES[0];
 
@@ -53,6 +57,7 @@ std::vector<SettingsWindow::Row> SettingsWindow::Rows(const Settings& settings)
 	}
 	for (const Choice& choice : CHOICES)
 		rows.push_back({ choice.name, settings.*choice.chosen ? choice.yes : choice.no });
+	rows.push_back({ "Panel", PANELS[static_cast<int>(settings.panel)] });
 	return rows;
 }
 
@@ -70,27 +75,29 @@ void SettingsWindow::Step(Settings& settings, std::size_t row, int direction)
 		bool& chosen = settings.*CHOICES[row - 1 - SIZE_COUNT].chosen;
 		chosen = !chosen;
 	}
+	else if (row == 1 + SIZE_COUNT + CHOICE_COUNT)
+		settings.panel = static_cast<PanelPlace>((static_cast<int>(settings.panel) + direction + PANEL_CHOICES) % PANEL_CHOICES);
 }
 
-void SettingsWindow::Reset(Settings& settings)
+void SettingsWindow::Reset(Settings& settings, const Settings& usual)
 {
-	const Settings fresh;
-	settings.font = fresh.font;
+	settings.font = usual.font;
+	settings.panel = usual.panel;
 	for (const Size& size : SIZES)
-		settings.*size.percent = fresh.*size.percent;
+		settings.*size.percent = usual.*size.percent;
 	for (const Choice& choice : CHOICES)
-		settings.*choice.chosen = fresh.*choice.chosen;
+		settings.*choice.chosen = usual.*choice.chosen;
 	for (const InstrumentSettings& instrument : INSTRUMENTS)
 	{
-		settings.*instrument.x = fresh.*instrument.x;
-		settings.*instrument.y = fresh.*instrument.y;
+		settings.*instrument.x = usual.*instrument.x;
+		settings.*instrument.y = usual.*instrument.y;
 	}
 }
 
 SettingsWindow::Place SettingsWindow::PlaceOn(const RECT& screen) const
 {
 	const LONG width = screen.right - screen.left, height = screen.bottom - screen.top;
-	const std::size_t count = 1 + SIZE_COUNT + CHOICE_COUNT;
+	const std::size_t count = 2 + SIZE_COUNT + CHOICE_COUNT;
 	Place place;
 	place.text = std::clamp(static_cast<int>(std::min(width, height) / 62), 12, 26);
 	const LONG unit = place.text;
@@ -128,11 +135,11 @@ void SettingsWindow::MoveTo(const RECT& screen, POINT corner)
 	m_Moved = { now.left - usual.left, now.top - usual.top };
 }
 
-void SettingsWindow::Click(const RECT& screen, POINT point, Settings& settings)
+void SettingsWindow::Click(const RECT& screen, POINT point, Settings& settings, const Settings& usual)
 {
 	const Place place = PlaceOn(screen);
 	if (PtInRect(&place.reset, point))
-		Reset(settings);
+		Reset(settings, usual);
 	else if (PtInRect(&place.close, point))
 		open = false;
 	for (std::size_t i = 0; i < place.rows.size(); ++i)

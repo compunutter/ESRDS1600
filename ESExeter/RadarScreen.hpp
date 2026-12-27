@@ -22,7 +22,9 @@ class CESExeterPlugin;
 class CExeterScreen : public EuroScopePlugIn::CRadarScreen
 {
 public:
-	explicit CExeterScreen(CESExeterPlugin& plugin);
+	// For an airport, unless the .asr says that it is for another. A display of the type that was for
+	// Exeter alone need not say so there.
+	CExeterScreen(CESExeterPlugin& plugin, const std::string& airport, bool exeter);
 	virtual ~CExeterScreen();
 
 	virtual void OnAsrContentLoaded(bool Loaded);
@@ -40,6 +42,7 @@ public:
 
 	bool WantsDirectionFinder() const { return m_Console.settings.df; }
 
+	const std::string& Airport() const { return m_Airport; }
 	int MapNumber() const { return m_Console.settings.map; }
 	// After a change of the maps, or when another one is chosen in the map editor.
 	void ShowMap(int number);
@@ -50,6 +53,7 @@ public:
 private:
 	bool IsShowing() const;
 	void TakeMaps();
+	void SetAirport(const std::string& airport);
 	void StoreSettings(bool all);
 	ESExeter::Layout CurrentLayout();
 	ESExeter::View CurrentView();
@@ -74,6 +78,8 @@ private:
 	void FollowZoom(const ESExeter::Layout& layout, const ESExeter::View& view);
 
 	CESExeterPlugin& m_Plugin;
+	std::string m_Airport;				// ICAO code
+	std::string m_StoredAirport;		// what EuroScope has of it
 	std::shared_ptr<const ESExeter::MapSet> m_Maps;
 	ESExeter::Console m_Console;
 	ESExeter::Painter m_Painter;

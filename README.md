@@ -1,12 +1,64 @@
 # ESExeter
 
-EuroScope plugin that recreates the radar display of Exeter ATC.
+EuroScope plugin that recreates the radar display of Exeter ATC, and of other airports that have an RDS1600.
 
 ![The display with example traffic](docs/display.png)
 
+## Airports
+
+| | Exeter | Yeovilton | Southend | Teesside | Any other |
+|---|---|---|---|---|---|
+| Code | EGTE | EGDY | EGMC | EGNV | |
+| Made after | Photographs of 2019 and 2022, see [below](#the-real-display) | One photograph, May 2024 | One photograph from the side, December 2019 | One small photograph | None |
+| Panel | Left | Box at the bottom right, Mode S page at the top left | As Yeovilton | Right | Left |
+
+![Yeovilton with the menu open](docs/yeovilton.png)
+
+![Southend](docs/southend.png)
+
+![Teesside](docs/teesside.png)
+
+An airport without a file of its own gets a plain display from what the sector file has: coast, airspace, danger areas, aerodrome zones, centrelines and bases. It is not like any real one.
+
+### Choosing the airport
+
+A view of the type **Exeter Radar** is for Exeter, as it always was. One of the type **RDS1600 Radar** is for the airport in the file name of the profile, by its code or its name, as in `EGDY_RDS1600.prf` or `Southend.prf`, and for Exeter when there is none.
+
+**ENG > AIRPORT** changes it, and so does `.rds airport EGDY`, which knows every airport that has a runway in the sector file. The display then starts again with what is usual at that airport. Font, text sizes, cursor and the like stay. The view is saved with its airport, so there can be a view for each, also in the same profile and at the same time.
+
+### Where everything is kept
+
+| What | Where |
+|---|---|
+| The airport, and everything that is set on the panel and in the settings window | The view, `.asr`. Save it after changing them |
+| Colours, layers, maps, radar head, codes, transition altitude and first settings of an airport | A map file for each. Those of the four airports are built into the plugin. A copy beside the DLL is used instead |
+| What was changed with the map editor | A file for each airport beside the DLL, for all profiles |
+
+| Airport | Map file | Changes |
+|---|---|---|
+| Exeter | `ESExeter_Maps.txt` | `ESExeter_MyMaps.txt` |
+| Yeovilton | `ESExeter_EGDY.txt` | `ESExeter_EGDY_MyMaps.txt` |
+| Others | The same with their code | The same with their code |
+
+The files of Exeter have the names they had before, so maps and views from version 0.2 work as they are.
+
+To make a display for another airport, copy [ESExeter_Blank.txt](ESExeter/ESExeter_Blank.txt) beside the DLL as `ESExeter_EGHH.txt`, with its own code, and change what is different. `{ICAO}` in the file stands for that code. The airport is then under **ENG > AIRPORT**.
+
+### What is a guess at the other airports
+
+The panel, the menu and what the buttons do are those of Exeter, because they are the same system. The airspace is from the sector file and is that of today.
+
+| Airport | Known from the photograph | Not known, or a guess |
+|---|---|---|
+| Yeovilton | Colours, the box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are those of the photograph, as the sector file has those of another year | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. One more altitude at the left edge cannot be read. Maps 2 to 4 |
+| Southend | Colours, the box, the Mode S page, `Southend Selex`. The transition level in it fits a transition altitude of 6000 feet. Places that are not in the sector file are right to about 1 nm | What the green line in the west and the coloured areas on map 3 are. The primary radar is off in the photograph and on here. All map names |
+| Teesside | Colours, the panel on the right, the inset with the final for 23, the map name, which can almost be read | The size of the filled finals, the transition altitude of 6000 feet, and all other maps |
+
+The codes that each gives out, for the warning of two aircraft with the same one, are those of its positions in the UK sector file.
+
 ## The real display
 
-It is almost certainly an **RDS1600**, made by Flight Refuelling Ltd, later Cobham and now Chelton. The successor is called RDSControl. The photographs of Exeter match the [picture of an RDS1600](https://www.pelig.hr/cobham/?&SingleProduct=273) panel for panel: the inset map, the status lines in two columns, the row of five flags, the three functions of the mouse buttons and the menu of four by four. No document was found that names the system Exeter uses, so this rests on the pictures.
+This is about Exeter. It is almost certainly an **RDS1600**, made by Flight Refuelling Ltd, later Cobham and now Chelton. The successor is called RDSControl. The photographs of Exeter match the [picture of an RDS1600](https://www.pelig.hr/cobham/?&SingleProduct=273) panel for panel: the inset map, the status lines in two columns, the row of five flags, the three functions of the mouse buttons and the menu of four by four. No document was found that names the system Exeter uses, so this rests on the pictures.
 
 What is known, and from where:
 
@@ -50,10 +102,10 @@ What is **a guess**, because no photograph or document shows it:
 
 1. Build it, or take `bin\Win32\Release\ESExeter.dll`.
 2. In EuroScope, load it under **Other SET > Plug-ins**.
-3. Make a new view (`.asr`) and choose the display type **Exeter Radar**. It opens on Exeter at 40 miles.
+3. Make a new view (`.asr`) and choose the display type **Exeter Radar**, which opens on Exeter at 40 miles, or **RDS1600 Radar** for [another airport](#choosing-the-airport).
 4. Save the view. The settings of the panel and of the settings window are saved in it, so save it again after changing them. EuroScope lists what has changed when it closes.
 
-To have other plugins such as UK Controller Plugin or RDF draw on it, allow them on the display type *Exeter Radar* in the same dialog.
+To have other plugins such as UK Controller Plugin or RDF draw on it, allow them on the display type *Exeter Radar* or *RDS1600 Radar* in the same dialog.
 
 EuroScope's own display settings, such as the list of fixes, airways and free text to show, have no effect on this display. What is on it is chosen with **MAPS** on the panel, and what is on each map with **MAPS > EDIT MAPS**, see [below](#changing-the-maps).
 
@@ -85,9 +137,9 @@ The line above the menu says what the mouse buttons do at the moment.
 | Menu | |
 |---|---|
 | MAPS | The map. **EDIT MAPS** is for changing what is on each, see [below](#changing-the-maps). There is room for eleven maps, and **NUMBER** is for the others. **RNP FIXES** is for the approach fixes that maps 4 and 5 show, and **DANGER AREAS** for the parts of Dartmoor that are active, see below |
-| QNH ENTRY | From the Exeter METAR until one is keyed in. Accepting nothing goes back to the METAR. All levels are flight levels while it is `----` |
+| QNH ENTRY | From the METAR of the airport until one is keyed in. Accepting nothing goes back to the METAR. All levels are flight levels while it is `----` |
 | CODE CALLSIGN | Changes between codes and callsigns, as the flag CCS does |
-| PAGE SELECT | What the inset shows: either final, the airfield or any point. **MAP** gives it a map of its own, otherwise it has the one of the main map. **FILTERS** puts the filter page there instead, see below, until a place for the map is chosen again |
+| PAGE SELECT | What the inset shows: either final, the airfield or any point. **MAP** gives it a map of its own, otherwise it has the one of the main map. **FILTERS** puts the filter page there instead, see below, and **MODE S** the Mode S page, until a place for the map is chosen again. With the panel as a box, **OFF** takes it away |
 | FILTER SELECT | Turns the upper level, the lower level and each of the ten code filters on and off, or all of them with **O'RIDE**. The button is lit while a code filter may be hiding aircraft |
 | FILTER SETUP | The two levels, at first FL195 and FL000, and the code of each code filter with **IN** or **OUT** |
 | LABELS | Where they are and what is in them |
@@ -97,11 +149,11 @@ The line above the menu says what the mouse buttons do at the moment.
 | TRAILS VECTORS | |
 | DEFAULT | **RESTORE** puts back everything that the menu sets, other than the QNH, the active danger areas and what is under ENG > DISPLAY SETTINGS |
 | ALARM ACK | Takes away the messages there are now. One that ends and happens again is shown again. The label of an aircraft in an emergency stays red |
-| ENG | Any range from 1 to 250 nm with **RANGE > OTHER**, the distance between the rings, the settings window and the weather displays |
+| ENG | Any range from 1 to 250 nm with **RANGE > OTHER**, the distance between the rings, the settings window, the weather displays and the airport |
 
-**MAPS > RNP FIXES** is AUTO at first: the fixes of the runway at Exeter that is active for arrivals in EuroScope's list of active airports and runways. The button says which that is, and `--` when there is none, in which case no fixes are shown. 08, 26, BOTH and OFF do not depend on it. The button is there while the main map or the inset has such fixes to choose. Maps 6 and 7 always show those of the runway in their name.
+**MAPS > RNP FIXES** is AUTO at first: the fixes of the runway at Exeter that is active for arrivals in EuroScope's list of active airports and runways. The button says which that is, and `--` when there is none, in which case no fixes are shown. 08, 26, BOTH and OFF do not depend on it. The button is there while the main map or the inset has such fixes to choose, which only Exeter has. Maps 6 and 7 always show those of the runway in their name.
 
-**MAPS > DANGER AREAS** has the three parts of Dartmoor, D011A, B and C. Those that are lit are filled on the map. All three are at first, and what is chosen is saved with the view. It does not know what is active on the day.
+**MAPS > DANGER AREAS** has the three parts of Dartmoor, D011A, B and C. Those that are lit are filled on the map. All three are at first, and what is chosen is saved with the view. At another airport it has the areas of that one. It does not know what is active on the day.
 
 | Command | Effect |
 |---|---|
@@ -109,9 +161,16 @@ The line above the menu says what the mouse buttons do at the moment.
 | `.rds cf2 7000 out on` | Set code filter 2. One word at a time works as well, as in `.rds cf2 off`. `a` is any digit |
 | `.rds settings` | Open or close the settings window, as **ENG > DISPLAY SETTINGS** does |
 | `.rds wind`, `.rds pressure`, `.rds rvr` | Show or hide the weather displays, as the buttons under **ENG** do |
+| `.rds airport EGDY` | Change to another airport |
 | `.rds edit` | Open the map editor, as **MAPS > EDIT MAPS** does |
 | `.rds reload` | Read the maps and the sector file again, and say which file that is |
 | `.rds sector` | Choose the sector file for the maps. It is kept with the profile. `.rds sector auto` goes back to the one of the profile |
+
+### Panel as a box
+
+Yeovilton and Southend have only the status part at the bottom right. A click on it opens the menu above it, and closes it again. The menu opens by itself when a number has to be keyed in. The Mode S page is at the top left, or whatever **PAGE SELECT** puts there. **Panel** in the settings window gives any airport any of the three layouts.
+
+The Mode S page is about the selected aircraft, or about the one under the pointer when none is selected. EuroScope does not know the number of the receiver, the Mode S address or the accuracy of the time, so those lines stay empty.
 
 ### Filter page
 
@@ -135,9 +194,9 @@ A hidden aircraft has no plot, label or vector, and cannot be clicked. Its prima
 
 ### Weather displays
 
-Three small displays stand between the two radar screens at Exeter. `.rds wind`, `.rds pressure` and `.rds rvr` show them, and so do the buttons under **ENG**. Drag them anywhere. The one that was clicked or dragged last is on top. One that is partly covered has to be clicked first, and can be dragged then. Their places are saved with the view, but not which is on top. On an ultrawide monitor with **Screen** at 16:10 there is room for all three beside the map.
+Three small displays stand between the two radar screens at Exeter. Here every airport can have them. `.rds wind`, `.rds pressure` and `.rds rvr` show them, and so do the buttons under **ENG**. Drag them anywhere. The one that was clicked or dragged last is on top. One that is partly covered has to be clicked first, and can be dragged then. Their places are saved with the view, but not which is on top. On an ultrawide monitor with **Screen** at 16:10 there is room for all three beside the map.
 
-All that they show is from the METAR of Exeter that EuroScope receives, so it changes when a new one comes, once or twice an hour, and not every few seconds as at Exeter. What a METAR does not say is not filled in.
+All that they show is from the METAR of the airport that EuroScope receives, so it changes when a new one comes, once or twice an hour, and not every few seconds as at Exeter. What a METAR does not say is not filled in.
 
 #### Wind
 
@@ -147,7 +206,7 @@ This is the wind of the evening of the photograph, `17005KT 140V200`.
 
 | Part | Shows |
 |---|---|
-| Title | The runway at Exeter that is active for arrivals in EuroScope, otherwise `EGTE`. On the right the time of the METAR |
+| Title | The runway at the airport that is active for arrivals in EuroScope, otherwise the code of the airport. On the right the time of the METAR |
 | 10 MNM, 10 MAX | Between which directions the wind varies, and the speed of the gusts |
 | 2 AVG, and in the middle | Direction and speed. `CALM` below 1 knot, `VRB` when it has no direction |
 | 2 HW/TW, 2 CW | Headwind `H` or tailwind `T`, and crosswind from the right `R` or left `L`, for that runway |
@@ -160,7 +219,7 @@ Directions are magnetic, in tens of degrees. The names of the rows are those of 
 
 ![The pressure display](docs/pressure.png)
 
-The QNH here is always that of the METAR, also when another one has been keyed in on the radar. QFE is that of the threshold, 3 hPa less, as the vMATS has it. A METAR leaves out the tenths that the real display has. Humidity is worked out from the temperature and the dewpoint. TL is the transition level for that QNH.
+The QNH here is always that of the METAR, also when another one has been keyed in on the radar. QFE is that of the threshold, 3 hPa less at Exeter, as the vMATS has it. At the others it is empty, unless the map file has a `QFE` line. A METAR leaves out the tenths that the real display has. Humidity is worked out from the temperature and the dewpoint. TL is the transition level for that QNH.
 
 #### RVR
 
@@ -168,7 +227,7 @@ The QNH here is always that of the METAR, also when another one has been keyed i
 
 | Part | Shows |
 |---|---|
-| Top | The runway at Exeter that is active for arrivals in EuroScope, `--` when there is none |
+| Top | The runway at the airport that is active for arrivals in EuroScope, `--` when there is none |
 | TDZ | RVR where that runway begins, with `+` rising, `-` falling or `=` steady when the METAR says so |
 | END | The same for its far end, when the METAR has a group for the opposite runway |
 | MID | Only `ABV 2000`, as a METAR has no RVR for the middle |
@@ -197,8 +256,10 @@ The real one also has the setting of the runway lights at the top right, as `30%
 | Clutter | Stray echoes on the primary radar, as in the wide photograph. They mean nothing. Needs the primary radar, under **CHAN SELECT** |
 | Screen | 16:10 is the shape of the real monitor. On a wider screen the sides are then black, which is a good place for EuroScope's lists and for the weather displays. **CENTRE RADAR** puts the radar in the middle of the map beside the panel at 16:10, and in the middle of the screen at FULL |
 | Wind, Pressure, RVR | The weather displays |
+| Compass | The ring with the bearings, which Yeovilton and Southend do not have |
+| Panel | LEFT as at Exeter, RIGHT as at Teesside, or [BOX](#panel-as-a-box) as at Yeovilton and Southend |
 
-RESET puts back these twelve and the places of the weather displays, and nothing else. At 100 % the names on the map are a little larger than on the real display, where they are hard to read on a screen with fewer pixels.
+RESET puts back these fourteen as they are usual at the airport, and the places of the weather displays, and nothing else. At 100 % the names on the map are a little larger than on the real display, where they are hard to read on a screen with fewer pixels.
 
 ### Made for VATSIM
 
@@ -225,7 +286,7 @@ Unlike a screen that is wholly its own, it stays geo-referenced. Zoom, pan, list
 | Map | The map to change. The radar shows the same one |
 | Name | As on the button of the map and in the status part |
 | Find | Shows only what has these letters in its name |
-| List | **Exeter layers** is what the maps are made of at first. The rest is all that the sector file has within 150 nm of Exeter: airports, runway centrelines, VORs, NDBs, fixes, airspace, airways, SIDs, STARs, geography and free text. A click on a box, or the space bar, changes it. A grey tick means that only a part of the group is on the map |
+| List | **Exeter layers**, or those of the other airport, is what the maps are made of at first. The rest is all that the sector file has within 150 nm of it: airports, runway centrelines, VORs, NDBs, fixes, airspace, airways, SIDs, STARs, geography and free text. A click on a box, or the space bar, changes it. A grey tick means that only a part of the group is on the map |
 | New, Copy | Another map, empty or like this one |
 | Restore original, Delete map | Puts a map that came with the plugin back as it was, or takes away one that you made |
 | Undo | One change back, up to when the window was opened |
@@ -234,7 +295,7 @@ A change shows on the radar at once and is saved at once. It is for that map onl
 
 The ticks of the RNP fixes mean that they can be shown. **RNP fixes of the runway in use** has those of both runways, and **MAPS > RNP FIXES** says which of them there are at the moment. **RNP fixes 08** and **RNP fixes 26** are always shown on a map that has only them.
 
-The changes are in `ESExeter_MyMaps.txt` beside the DLL. All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and it is gone when none is. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
+The changes are in `ESExeter_MyMaps.txt` beside the DLL, and for other airports in a file with their code, see [above](#where-everything-is-kept). All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and it is gone when none is. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
 
 A line in that file can be changed by hand, for another colour or style, and `.rds reload` reads it again:
 
@@ -260,6 +321,26 @@ TEXTS:*Airspace Bases*:PLAIN:base
 
 The `MAP` lines at the end of the file say which layers each map has. A map that was changed with the map editor is as `ESExeter_MyMaps.txt` says instead.
 
+The files of the other airports have the same lines, and some that Exeter does not need. They can be used in all of them:
+
+| Line | |
+|---|---|
+| `RADAR:EGDY:60` | The radar head by the name of a place in the sector file |
+| `RUNWAY:08` | The runway that comes first on the panel |
+| `RINGS:DASH:NUMBERED` | Range rings as `DOT` or `DASH`, and `NUMBERED` or `PLAIN` |
+| `SET:Range:20` | What a new display has. The names are those in a saved view without `Exeter` in front |
+| `FILL:AIRSPACE:One CTA\|Two CTA:cta:40` | Areas from the sector file, filled as one, with the colour and how much of it in per cent |
+| `SHAPE:zone:40:name:51.0,-2.6:51.1,-2.6:51.1,-2.5` | A filled area with these corners |
+| `DISC:zone:40:name:51.0,-2.6:3` | A filled circle with its radius in nm |
+| `CIRCLE:smaa:SOLID:1:name:51.0,-2.6:8:350:30` | A circle, or without the last two the whole of it. They are true bearings, clockwise |
+| `RUNWAYS:EGDI:fix` | The runways of an airport as lines |
+| `MARK:TEXT:51.0:-2.6:1800:chart_text` | Only a text, or a large one with `LARGE` |
+| `CENTRELINE:EGDY:10:centreline:5` | With a long tick every 5 nm in place of every 2 |
+| `AREA:AIRSPACE:EGD012:danger:D012:45` | With how much of the colour in per cent |
+| `IFANY:LINES:AIRSPACE:EGDY*:cta:SOLID:1` | Any of these lines, without a message when the sector file does not have it |
+
+The colours `panel`, `page`, `page_title`, `page_line`, `page_text`, `page_value` and `message_text` are for panels that are not in the colour of the map. Without them those of the map and the panel are used.
+
 The northern boundary is a line of nine points in that file, which are corners of the Cardiff and Bristol CTAs in the sector file of AIRAC 2026/13. The whole of both is on map 9. The long line east of Exeter on map 4 is three points, which are corners of the West and Southern CTAs. Neither follows the AIRAC cycle, so check them when those change. The unit tests compare the eastern one with the sector file.
 
 Towns, airstrips and masts are not in the sector file. They were read off the photograph and are within about 0.3 nm, so do not vector by them.
@@ -272,14 +353,15 @@ Open `ESExeter.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`.
 
 | Program | Checks |
 |---|---|
-| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, changes to the maps, and that the sector file has every name the maps use |
-| `adapter\run.exe <ESExeter.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, unloading. It takes about a minute and a half. With `display` or `maps` behind it, it runs only that part, and both can run at the same time with a folder for each |
+| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps, and that the sector file has every name that the maps of each airport use |
+| `adapter\run.exe <ESExeter.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, unloading. With `display`, `more`, `maps` or `airports` behind it, it runs only that part. All four can run at the same time with a folder for each, and take about half a minute then |
 | `direction_finder.exe <port> <seconds>` | The direction finder, against `node tests\fake_trackaudio.js <port>` |
 | `render.exe <sector file> <map file> <picture.bmp>` | Draws the display with example traffic |
 
 | Files | Part |
 |---|---|
 | `Plugin`, `RadarScreen`, `TrafficSource` | The only ones that know EuroScope |
+| `Airports` | Which files an airport has, and which airport a profile is for |
 | `Console`, `Settings`, `SettingsWindow` | What is set, and what a click means |
 | `Painter`, `Layout`, `Label`, `Alerts` | What is drawn |
 | `Metar`, `Instruments` | The weather, and what the three weather displays show of it |

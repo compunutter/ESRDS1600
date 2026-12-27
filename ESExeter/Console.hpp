@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Airports.hpp"
 #include "Alerts.hpp"
 #include "MapSet.hpp"
 #include "Settings.hpp"
@@ -14,7 +15,7 @@ namespace ESExeter
 
 enum class Page
 {
-	Main, Maps, Rnp, Danger, Top, InsetMap, Filters, Levels, Code, Labels, Channels, Cursor, Trails, Default, Engineering, Range, Rings, Target,
+	Main, Maps, Rnp, Danger, Top, InsetMap, Filters, Levels, Code, Labels, Channels, Cursor, Trails, Default, Engineering, Range, Rings, Target, Airport,
 	// These show the keypad instead of the sixteen cells.
 	EnterMap, EnterRange, EnterQnh, EnterUpper, EnterLower, EnterCode
 };
@@ -28,7 +29,7 @@ enum class Action
 	SetUpCode, SetCodeOut, ToggleCode,
 	ToggleOverride, SetSide, ToggleSpeed, TogglePlan, ToggleLarge, ResetLabels, TogglePrimary, ToggleSsr, SetRange, StepRange,
 	Point, DropLine, DropLines, CentreRadar, CentreTarget, SetSsrTrail, SetPrimaryTrail, SetVector, Restore, Acknowledge,
-	SetRings, ShowSettings, EditMaps, ToggleInstrument, Order, Deselect
+	SetRings, ShowSettings, EditMaps, ToggleInstrument, Order, Deselect, SetAirport
 };
 
 // What only EuroScope can do. The display asks for it and the radar screen carries it out.
@@ -51,10 +52,11 @@ struct FilterRow
 
 struct Request
 {
-	enum class Kind { None, Range, Centre, Settings, EditMaps, Order } kind = Kind::None;
+	enum class Kind { None, Range, Centre, Settings, EditMaps, Order, Airport } kind = Kind::None;
 	GeoPoint centre;
 	Order order = Order::Assume;
 	std::string callsign;
+	std::string airport;
 };
 
 // One end of a range and bearing line: an aircraft, which it follows, or a place.
@@ -89,7 +91,16 @@ class Console
 public:
 	Settings settings;
 
+	// Where only the status is on the display, the menu is there when it is asked for.
+	bool menuOpen = false;
+
 	void SetMaps(const MapSet* maps) { m_Maps = maps; }
+	// Those that the display can be for.
+	void SetAirports(const std::vector<AirportName>& airports) { m_Airports = airports; }
+	// What a new display has at the airport of the maps.
+	Settings Usual() const;
+	// As a new display for the airport of the maps, except for the looks.
+	void StartAgain();
 	// The runways in use for landing, as "08".
 	void SetArrivals(const std::vector<std::string>& runways) { m_Arrivals = runways; }
 	const std::vector<std::string>& Arrivals() const { return m_Arrivals; }
@@ -152,9 +163,11 @@ private:
 	Page AfterEntry() const { return m_Page == Page::EnterCode ? Page::Code : Page::Main; }
 	void StepRange(int direction);
 	void Restore();
+	bool Obey(const std::string& word, const std::string& value);
 	void Ask(Request::Kind kind, const std::string& callsign = std::string(), const GeoPoint& centre = GeoPoint());
 
 	const MapSet* m_Maps = nullptr;
+	std::vector<AirportName> m_Airports;
 	std::vector<std::string> m_Arrivals;
 	std::string m_Clock;
 	std::vector<Alert> m_Alerts;

@@ -108,7 +108,7 @@ std::vector<MapChoice> ListChoices(const MapSet& maps, const SectorData* sector)
 	};
 
 	std::vector<MapChoice> all;
-	MapChoice layers = { "Exeter layers" };
+	MapChoice layers = { maps.title + " layers" };
 	const auto addLayer = [&](const std::string& title, const std::string& name)
 	{
 		MapChoice group = { title, "", "", name };

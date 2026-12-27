@@ -18,9 +18,9 @@ using namespace ESExeter;
 namespace
 {
 
-const char* const DISPLAY_NAME = "Exeter Radar";
-const char* const MAP_FILE = "ESExeter_Maps.txt";
-const char* const MY_MAP_FILE = "ESExeter_MyMaps.txt";		// what the map editor writes
+const char* const FIRST_DISPLAY_NAME = "Exeter Radar";
+const char* const DISPLAY_NAME = "RDS1600 Radar";		// for the other airports
+const char* const BLANK_RESOURCE = "BLANK";		// the map file for an airport that has none
 const char* const SECTOR_SETTING = "SectorFile";
 const char* const SECTOR_COMMAND = ".rds sector";
 const UINT TICK_MS = 200;
@@ -38,23 +38,31 @@ HMODULE ThisModule()
 	return module;
 }
 
-std::string BesidePlugin(const char* file)
+std::string BesidePlugin(const std::string& file)
 {
 	char path[MAX_PATH] = "";
 	GetModuleFileNameA(ThisModule(), path, MAX_PATH);
 	return DirectoryOf(path) + "\\" + file;
 }
 
-// The file beside the plugin when there is one, otherwise the copy inside it.
-std::string MapDefinitions()
+// The map file of Exeter has a number, and the others have the code of the airport.
+std::string InsidePlugin(const std::string& name)
 {
-	std::string text;
-	if (ReadWholeFile(BesidePlugin(MAP_FILE), text) && !text.empty())
-		return text;
-	const HRSRC found = FindResourceA(ThisModule(), MAKEINTRESOURCEA(IDR_MAPS), MAKEINTRESOURCEA(10));	// RT_RCDATA
+	const HRSRC found = FindResourceA(ThisModule(), name == FIRST_AIRPORT ? MAKEINTRESOURCEA(IDR_MAPS) : name.c_str(), MAKEINTRESOURCEA(10));	// RT_RCDATA
 	const HGLOBAL loaded = found == NULL ? NULL : LoadResource(ThisModule(), found);
 	const char* const bytes = loaded == NULL ? NULL : static_cast<const char*>(LockResource(loaded));
 	return bytes == NULL ? std::string() : std::string(bytes, SizeofResource(ThisModule(), found));
+}
+
+// The file beside the plugin when there is one, otherwise the copy inside it. It may be a copy of the one
+// for airports that have none.
+std::string MapDefinitions(const std::string& airport)
+{
+	std::string text;
+	if (ReadWholeFile(BesidePlugin(MapFileOf(airport)), text) && !text.empty())
+		return FillIn(text, airport);
+	text = InsidePlugin(airport);
+	return text.empty() ? FillIn(InsidePlugin(BLANK_RESOURCE), airport) : text;
 }
 
 // Empty when the user changes their mind.
@@ -67,7 +75,7 @@ std::string AskForSector()
 	dialog.lpstrFilter = "Sector files (*.sct)\0*.sct;*.sct2\0All files\0*.*\0";
 	dialog.lpstrFile = path;
 	dialog.nMaxFile = sizeof(path);
-	dialog.lpstrTitle = "Sector file for the Exeter radar maps";
+	dialog.lpstrTitle = "Sector file for the radar maps";
 	dialog.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
 	return GetOpenFileNameA(&dialog) ? path : std::string();
 }
@@ -84,11 +92,8 @@ CESExeterPlugin::CESExeterPlugin()
 	, m_Editor({ [this](const std::vector<MapPlan>& plans) { ChangeMaps(plans); }, [this](int number) { if (m_Edited != NULL) m_Edited->ShowMap(number); } })
 {
 	g_Plugin = this;
-	Loaded first;
-	first.definitions = ReadDefinitions();
-	first.maps = BuildMapSet(first.definitions.text, first.definitions.plans, nullptr);
-	Take(first);
 	// No radar content of EuroScope's own, but its zoom, pan and coordinates.
+	RegisterDisplayType(FIRST_DISPLAY_NAME, false, true, true, true);
 	RegisterDisplayType(DISPLAY_NAME, false, true, true, true);
 	LoadMaps(false);
 	m_Timer = SetTimer(NULL, 0, TICK_MS, &CESExeterPlugin::Tick);
@@ -107,12 +112,54 @@ CESExeterPlugin::~CESExeterPlugin()
 		m_Loading.wait();
 }
 
-CESExeterPlugin::Definitions CESExeterPlugin::ReadDefinitions()
+std::vector<AirportName> CESExeterPlugin::Airports() const
+{
+	std::vector<std::string> codes = { FIRST_AIRPORT };
+	EnumResourceNamesA(ThisModule(), MAKEINTRESOURCEA(10), [](HMODULE, LPCSTR, LPSTR name, LONG_PTR list) -> BOOL
+	{
+		if (!IS_INTRESOURCE(name) && IsAirportCode(name))
+			reinterpret_cast<std::vector<std::string>*>(list)->push_back(name);
+		return TRUE;
+	}, reinterpret_cast<LONG_PTR>(&codes));
+	WIN32_FIND_DATAA found;
+	const HANDLE search = FindFirstFileA(BesidePlugin("ESExeter_*.txt").c_str(), &found);
+	if (search != INVALID_HANDLE_VALUE)
+	{
+		do
+			codes.push_back(AirportOfFile(found.cFileName));
+		while (FindNextFileA(search, &found));
+		FindClose(search);
+	}
+	std::sort(codes.begin(), codes.end());
+	codes.erase(std::unique(codes.begin(), codes.end()), codes.end());
+	std::vector<AirportName> airports;
+	for (const std::string& code : codes)
+		if (!code.empty())
+			airports.push_back({ code, NameIn(MapDefinitions(code), code) });
+	return airports;
+}
+
+std::string CESExeterPlugin::UsualAirport() const
+{
+	const std::string airport = AirportOfProfile(FindActiveProfile(), Airports());
+	return airport.empty() ? FIRST_AIRPORT : airport;
+}
+
+bool CESExeterPlugin::IsAirport(const std::string& airport) const
+{
+	if (!IsAirportCode(airport))
+		return false;
+	const std::vector<AirportName> airports = Airports();
+	return std::any_of(airports.begin(), airports.end(), [&](const AirportName& one) { return one.code == airport; })
+		|| (m_Sector != nullptr && m_Sector->runways.count(airport) != 0);
+}
+
+CESExeterPlugin::Definitions CESExeterPlugin::ReadDefinitions(const std::string& airport)
 {
 	Definitions definitions;
-	definitions.text = MapDefinitions();
+	definitions.text = MapDefinitions(airport);
 	definitions.originals = ReadPlans(definitions.text);
-	const std::string path = BesidePlugin(MY_MAP_FILE);
+	const std::string path = BesidePlugin(ChangesFileOf(airport));
 	definitions.stamp = FileStamp(path);
 	std::string changes;
 	// One that is there but cannot be read just now must not be written over.
@@ -122,20 +169,61 @@ CESExeterPlugin::Definitions CESExeterPlugin::ReadDefinitions()
 	return definitions;
 }
 
-void CESExeterPlugin::Take(const Loaded& loaded)
+CESExeterPlugin::Made CESExeterPlugin::Make(const std::string& airport, const SectorData* sector)
 {
-	m_Definitions = loaded.definitions;
-	m_Sector = loaded.sector;
-	m_Maps = loaded.maps;
-	m_Editor.SetMaps(m_Maps, m_Sector, m_Definitions.originals);
+	Made made;
+	made.definitions = ReadDefinitions(airport);
+	made.maps = BuildMapSet(made.definitions.text, made.definitions.plans, sector);
+	return made;
+}
+
+// Makes the maps when it is the first time.
+CESExeterPlugin::Airport& CESExeterPlugin::Use(const std::string& airport)
+{
+	const auto known = m_Airports.find(airport);
+	if (known != m_Airports.end())
+		return known->second;
+	Airport& added = m_Airports[airport];
+	added.made = Make(airport, m_Sector.get());
+	m_RunwaysTime = 0;
+	return added;
+}
+
+std::shared_ptr<const MapSet> CESExeterPlugin::Maps(const std::string& airport)
+{
+	return Use(airport).made.maps;
+}
+
+const std::vector<std::string>& CESExeterPlugin::Arrivals(const std::string& airport)
+{
+	return Use(airport).arrivals;
+}
+
+void CESExeterPlugin::TrafficChanged()
+{
+	for (auto& airport : m_Airports)
+		airport.second.trafficTime = 0;
+}
+
+void CESExeterPlugin::ShowInEditor()
+{
+	if (m_EditedAirport.empty())
+		return;
+	const Made& made = Use(m_EditedAirport).made;
+	m_Editor.SetMaps(made.maps, m_Sector, made.definitions.originals);
 }
 
 void CESExeterPlugin::EditMaps(CExeterScreen& screen)
 {
 	// Written by hand, or by another EuroScope.
-	if (FileStamp(BesidePlugin(MY_MAP_FILE)) != m_Definitions.stamp)
+	if (FileStamp(BesidePlugin(ChangesFileOf(screen.Airport()))) != Use(screen.Airport()).made.definitions.stamp)
 		LoadMaps(false);
 	m_Edited = &screen;
+	if (m_EditedAirport != screen.Airport())
+	{
+		m_EditedAirport = screen.Airport();
+		ShowInEditor();
+	}
 	const HWND active = GetActiveWindow();
 	m_Editor.Open(active == NULL ? NULL : GetAncestor(active, GA_ROOTOWNER), screen.MapNumber());
 }
@@ -143,17 +231,18 @@ void CESExeterPlugin::EditMaps(CExeterScreen& screen)
 // For the map editor, which shows what comes of it at once.
 void CESExeterPlugin::ChangeMaps(const std::vector<MapPlan>& plans)
 {
-	const std::string path = BesidePlugin(MY_MAP_FILE);
-	if (FileStamp(path) != m_Definitions.stamp)
+	const std::string file = ChangesFileOf(m_EditedAirport), path = BesidePlugin(file);
+	Made& made = Use(m_EditedAirport).made;
+	if (FileStamp(path) != made.definitions.stamp)
 	{
 		LoadMaps(false);
-		return m_Editor.Tell(std::string(MY_MAP_FILE) + " was changed by something else and is being read again. Please make this change once more.");
+		return m_Editor.Tell(file + " was changed by something else and is being read again. Please make this change once more.");
 	}
-	const bool saved = WriteWholeFile(path, WritePlans(plans, m_Definitions.originals));
-	Loaded changed = { m_Definitions, m_Sector, BuildMapSet(m_Definitions.text, plans, m_Sector.get()), std::string() };
-	changed.definitions.plans = plans;
-	changed.definitions.stamp = FileStamp(path);
-	Take(changed);
+	const bool saved = WriteWholeFile(path, WritePlans(plans, made.definitions.originals));
+	made.definitions.plans = plans;
+	made.definitions.stamp = FileStamp(path);
+	made.maps = BuildMapSet(made.definitions.text, plans, m_Sector.get());
+	ShowInEditor();
 	// What is being loaded now may have been read before this.
 	m_LoadAgain = m_LoadAgain || m_Loading.valid();
 	if (!saved)
@@ -172,14 +261,17 @@ void CESExeterPlugin::LoadMaps(bool tell)
 	const char* const setting = GetDataFromSettings(SECTOR_SETTING);
 	const std::string chosen = setting == NULL ? "" : setting;
 	const std::string profile = FindActiveProfile();
-	m_Loading = std::async(std::launch::async, [chosen, profile, tell]
+	std::vector<std::string> airports;
+	for (const auto& airport : m_Airports)
+		airports.push_back(airport.first);
+	m_Loading = std::async(std::launch::async, [chosen, profile, airports, tell]
 	{
 		const SectorSource source = FindSector(chosen, profile, PackSectorFolders(profile));
 		const std::shared_ptr<const SectorData> sector = source.path.empty() ? nullptr : LoadSector(source.path);
 		Loaded loaded;
-		loaded.definitions = ReadDefinitions();
 		loaded.sector = sector;
-		loaded.maps = BuildMapSet(loaded.definitions.text, loaded.definitions.plans, sector.get());
+		for (const std::string& airport : airports)
+			loaded.airports[airport] = Make(airport, sector.get());
 		if (sector == nullptr && !source.path.empty())
 			loaded.message = "Could not read " + source.path + ". Type .rds sector to choose another sector file.";
 		else if (tell || !source.missing.empty() || source.from == SectorSource::From::Pack || source.from == SectorSource::From::Nowhere)
@@ -203,15 +295,16 @@ void CESExeterPlugin::ChooseSector(const std::string& given)
 		return;
 	if (!automatic && !FileExists(path))
 		return Tell("There is no " + path);
-	SaveDataToSettings(SECTOR_SETTING, "Sector file for the Exeter radar maps", path.c_str());
+	SaveDataToSettings(SECTOR_SETTING, "Sector file for the radar maps", path.c_str());
 	LoadMaps(true);
 }
 
 EuroScopePlugIn::CRadarScreen* CESExeterPlugin::OnRadarScreenCreated(const char* sDisplayName, bool, bool, bool, bool)
 {
-	if (std::strcmp(sDisplayName, DISPLAY_NAME) != 0)
+	const bool first = std::strcmp(sDisplayName, FIRST_DISPLAY_NAME) == 0;
+	if (!first && std::strcmp(sDisplayName, DISPLAY_NAME) != 0)
 		return NULL;
-	CExeterScreen* const screen = new CExeterScreen(*this);
+	CExeterScreen* const screen = new CExeterScreen(*this, first ? FIRST_AIRPORT : UsualAirport(), first);
 	m_Screens.push_back(screen);
 	return screen;
 }
@@ -227,16 +320,18 @@ void CESExeterPlugin::Forget(CExeterScreen* screen)
 
 void CESExeterPlugin::OnNewMetarReceived(const char* sStation, const char* sFullMetar)
 {
-	if (sStation == NULL || sFullMetar == NULL || m_Maps->airfieldName != sStation)
+	// Of every station, as a display for it may be opened later.
+	if (sStation == NULL || sFullMetar == NULL)
 		return;
+	Report& report = m_Reports[sStation];
 	const int qnh = QnhOfMetar(sFullMetar);
 	if (qnh > 0)
 	{
-		m_MetarQnh = qnh;
-		m_MetarTime = TimeOfMetar(sFullMetar);
+		report.qnh = qnh;
+		report.time = TimeOfMetar(sFullMetar);
 	}
-	m_Wind = WindOfMetar(sFullMetar);
-	m_Weather = WeatherOfMetar(sFullMetar);
+	report.wind = WindOfMetar(sFullMetar);
+	report.weather = WeatherOfMetar(sFullMetar);
 }
 
 void CESExeterPlugin::OnAirportRunwayActivityChanged(void)
@@ -248,45 +343,46 @@ void CESExeterPlugin::LookUpRunways()
 {
 	using namespace EuroScopePlugIn;
 	m_RunwaysTime = GetTickCount64();
-	m_Arrivals.clear();
-	const std::string& airfield = m_Maps->airfieldName;
-	if (airfield.empty())
-		return;
+	for (auto& airport : m_Airports)
+		airport.second.arrivals.clear();
 	SelectActiveSectorfile();
 	for (CSectorElement runway = SectorFileElementSelectFirst(SECTOR_ELEMENT_RUNWAY); runway.IsValid();
 		runway = SectorFileElementSelectNext(runway, SECTOR_ELEMENT_RUNWAY))
 	{
 		// The name of the airport comes after its code, as in the sector file.
 		const char* const airport = runway.GetAirportName();
-		if (airport == NULL || airfield.compare(0, std::string::npos, airport, strnlen(airport, airfield.size())) != 0)
+		const auto known = airport == NULL ? m_Airports.end() : m_Airports.find(std::string(airport, strnlen(airport, 4)));
+		if (known == m_Airports.end())
 			continue;
 		for (int end = 0; end < 2; ++end)
 		{
 			const char* const name = runway.GetRunwayName(end);
 			if (name != NULL && runway.IsElementActive(false, end))
-				m_Arrivals.push_back(name);
+				known->second.arrivals.push_back(name);
 		}
 	}
 }
 
 void CESExeterPlugin::OnRadarTargetPositionUpdate(EuroScopePlugIn::CRadarTarget)
 {
-	m_TrafficMoved = true;
+	for (auto& airport : m_Airports)
+		airport.second.trafficMoved = true;
 }
 
-const Traffic& CESExeterPlugin::CurrentTraffic()
+const Traffic& CESExeterPlugin::CurrentTraffic(const std::string& airport)
 {
-	const ULONGLONG age = GetTickCount64() - m_TrafficTime;
-	if (age >= LATEST_MS || (m_TrafficMoved && age >= SOONEST_MS))
+	Airport& own = Use(airport);
+	const ULONGLONG age = GetTickCount64() - own.trafficTime;
+	if (age >= LATEST_MS || (own.trafficMoved && age >= SOONEST_MS))
 	{
-		m_Traffic = CollectTraffic(*this, m_Maps->radar);
-		m_TrafficTime = GetTickCount64();
-		m_TrafficMoved = false;
+		own.traffic = CollectTraffic(*this, own.made.maps->radar);
+		own.trafficTime = GetTickCount64();
+		own.trafficMoved = false;
 	}
-	return m_Traffic;
+	return own.traffic;
 }
 
-Status CESExeterPlugin::CurrentStatus() const
+Status CESExeterPlugin::CurrentStatus(const std::string& airport) const
 {
 	Status status;
 	status.connected = GetConnectionType() != EuroScopePlugIn::CONNECTION_TYPE_NO;
@@ -295,10 +391,14 @@ Status CESExeterPlugin::CurrentStatus() const
 		const char* const position = ControllerMyself().GetPositionId();
 		status.position = position == NULL ? "" : position;
 	}
-	status.metarQnh = m_MetarQnh;
-	status.metarTime = m_MetarTime;
-	status.wind = m_Wind;
-	status.weather = m_Weather;
+	const auto report = m_Reports.find(airport);
+	if (report != m_Reports.end())
+	{
+		status.metarQnh = report->second.qnh;
+		status.metarTime = report->second.time;
+		status.wind = report->second.wind;
+		status.weather = report->second.weather;
+	}
 	status.loading = m_Loading.valid();
 	status.sectorFound = m_Sector != nullptr;
 	status.dfConnected = m_DirectionFinder.IsConnected();
@@ -336,13 +436,27 @@ void CESExeterPlugin::OnTick()
 		}
 		else
 		{
-			Take(loaded);
+			m_Sector = loaded.sector;
+			for (auto& airport : m_Airports)
+			{
+				// The first display for it may have come while this was being loaded.
+				const auto made = loaded.airports.find(airport.first);
+				airport.second.made = made != loaded.airports.end() ? made->second : Make(airport.first, m_Sector.get());
+			}
+			ShowInEditor();
 			if (!loaded.message.empty())
 				Tell(loaded.message);
 		}
 	}
 	if (m_Edited != NULL)
+	{
+		if (m_EditedAirport != m_Edited->Airport())
+		{
+			m_EditedAirport = m_Edited->Airport();
+			ShowInEditor();
+		}
 		m_Editor.Follow(m_Edited->MapNumber());
+	}
 
 	if (!m_Screens.empty() && (m_RunwaysTime == 0 || GetTickCount64() - m_RunwaysTime >= RUNWAYS_MS))
 		LookUpRunways();

@@ -19,6 +19,7 @@ std::string FullPath(const std::string& path);
 bool SamePath(const std::string& left, const std::string& right);
 
 std::string Lower(std::string text);
+std::string Capitals(std::string text);
 std::string Trim(const std::string& text);
 
 // The folder EuroScope keeps its user files in. "UK\Data\..." style paths hang off it.

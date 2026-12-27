@@ -1,5 +1,6 @@
 #include "RadarScreen.hpp"
 
+#include "Paths.hpp"
 #include "Plugin.hpp"
 #include "TextLines.hpp"
 
@@ -22,14 +23,17 @@ const int PANEL_OBJECT = 1, MAP_OBJECT = 2, PLOT_OBJECT = 3, LABEL_OBJECT = 4, W
 const double REACH_PIXELS = 12.0;		// from the pointer to an aircraft
 const ULONGLONG SHOWING_MS = 2500;		// EuroScope draws the display it shows about every second
 const ULONGLONG DOUBLE_MS = 500;		// longest between a double click and letting go of the button
-const char* const PREFIX = "Exeter";	// of the names in the .asr
+const char* const PREFIX = "Exeter";	// of the names in the .asr, whatever the airport
+const char* const AIRPORT = "ExeterAirport";
 
 } // namespace
 
-CExeterScreen::CExeterScreen(CESExeterPlugin& plugin)
-	: m_Plugin(plugin), m_Maps(plugin.Maps())
+CExeterScreen::CExeterScreen(CESExeterPlugin& plugin, const std::string& airport, bool exeter)
+	: m_Plugin(plugin), m_Airport(airport), m_StoredAirport(exeter ? FIRST_AIRPORT : ""), m_Maps(plugin.Maps(airport))
 {
 	m_Console.SetMaps(m_Maps.get());
+	m_Console.settings = m_Console.Usual();
+	m_Console.SetAirports(plugin.Airports());
 }
 
 CExeterScreen::~CExeterScreen()
@@ -42,6 +46,14 @@ CExeterScreen::~CExeterScreen()
 void CExeterScreen::OnAsrContentLoaded(bool)
 {
 	m_NewDisplay = true;
+	const char* const airport = GetDataFromAsr(AIRPORT);
+	if (airport != NULL && IsAirportCode(airport))
+	{
+		m_Airport = m_StoredAirport = airport;
+		m_Maps = m_Plugin.Maps(m_Airport);
+		m_Console.SetMaps(m_Maps.get());
+		m_Console.settings = m_Console.Usual();
+	}
 	for (const std::string& name : Settings::Names())
 	{
 		const char* const value = GetDataFromAsr((PREFIX + name).c_str());
@@ -63,6 +75,10 @@ void CExeterScreen::StoreSettings(bool all)
 		if (all || i >= m_Stored.size() || values[i] != m_Stored[i])
 			SaveDataToAsr((PREFIX + values[i].first).c_str(), ("Exeter Radar " + values[i].first).c_str(), values[i].second.c_str());
 	m_Stored = std::move(values);
+	// A display that says nothing of it was saved when there was only Exeter.
+	if (all || m_Airport != m_StoredAirport)
+		SaveDataToAsr(AIRPORT, "Exeter Radar airport", m_Airport.c_str());
+	m_StoredAirport = m_Airport;
 }
 
 void CExeterScreen::OnAsrContentToBeSaved(void)
@@ -85,7 +101,7 @@ Layout CExeterScreen::CurrentLayout()
 		area.top = toolbar.bottom;
 	if (chat.top > (area.top + area.bottom) / 2 && chat.top < area.bottom)
 		area.bottom = chat.top;
-	return MakeLayout(area, m_Console.settings);
+	return MakeLayout(area, m_Console.settings, m_Console.menuOpen);
 }
 
 View CExeterScreen::CurrentView()
@@ -106,10 +122,24 @@ View CExeterScreen::CurrentView()
 
 void CExeterScreen::TakeMaps()
 {
-	if (m_Maps == m_Plugin.Maps())
+	const std::shared_ptr<const MapSet> maps = m_Plugin.Maps(m_Airport);
+	if (m_Maps == maps)
 		return;
-	m_Maps = m_Plugin.Maps();
+	m_Maps = maps;
 	m_Console.SetMaps(m_Maps.get());
+}
+
+void CExeterScreen::SetAirport(const std::string& airport)
+{
+	if (airport == m_Airport)
+		return;
+	m_Airport = airport;
+	TakeMaps();
+	m_Console.StartAgain();
+	m_NewDisplay = true;
+	m_Zoomed = false;
+	m_LastSelection.clear();
+	RequestRefresh();
 }
 
 void CExeterScreen::ShowMap(int number)
@@ -126,7 +156,7 @@ void CExeterScreen::OnRefresh(HDC hDC, int Phase)
 		return;
 	m_LastRefresh = GetTickCount64();
 	TakeMaps();
-	m_Console.SetArrivals(m_Plugin.Arrivals());
+	m_Console.SetArrivals(m_Plugin.Arrivals(m_Airport));
 	const Layout layout = m_Layout;
 	const View view = m_View;
 	m_Layout = CurrentLayout();
@@ -144,8 +174,8 @@ void CExeterScreen::OnRefresh(HDC hDC, int Phase)
 		FollowZoom(layout, view);
 	}
 
-	const Traffic& traffic = m_Plugin.CurrentTraffic();
-	const Status status = m_Plugin.CurrentStatus();
+	const Traffic& traffic = m_Plugin.CurrentTraffic(m_Airport);
+	const Status status = m_Plugin.CurrentStatus(m_Airport);
 	SYSTEMTIME time;
 	GetSystemTime(&time);
 	char clock[16];
@@ -165,7 +195,7 @@ void CExeterScreen::OnRefresh(HDC hDC, int Phase)
 	frame.view = m_View;
 	frame.time = time;
 	frame.blink = frame.time.wSecond % 2 == 0;
-	frame.hasPointer = m_HasPointer && !PtInRect(&m_Layout.panel, m_Pointer) && !IsCovered(m_Pointer);
+	frame.hasPointer = m_HasPointer && !m_Layout.IsOnPanel(m_Pointer) && !IsCovered(m_Pointer);
 	frame.pointer = m_Pointer;
 	frame.under = m_Under;
 	std::copy(m_Stack.begin(), m_Stack.end(), frame.stack);
@@ -221,7 +251,8 @@ void CExeterScreen::RegisterObjects()
 		else if (hit.part == Hit::Part::Label)
 			AddScreenObject(LABEL_OBJECT, hit.callsign.c_str(), hit.area, true, "");
 	}
-	RegisterAround(PANEL_OBJECT, "panel", m_Layout.panel, covers);
+	for (const RECT& piece : m_Layout.Pieces())
+		RegisterAround(PANEL_OBJECT, "panel", piece, covers);
 }
 
 // An area without the holes, each of which cuts what it touches into up to four pieces. What lies
@@ -265,7 +296,8 @@ void CExeterScreen::OnTick()
 		m_Cursor.Release();
 		return;
 	}
-	if (m_NewDisplay)
+	// Where the radar is may be in the sector file, which takes a moment.
+	if (m_NewDisplay && m_Maps->located)
 	{
 		m_NewDisplay = false;
 		MoveView(m_Maps->radar, m_Console.settings.range);
@@ -317,7 +349,7 @@ void CExeterScreen::FollowSelection()
 	if (callsign == m_LastSelection)
 		return;
 	m_LastSelection = callsign;
-	if (FindTarget(m_Plugin.CurrentTraffic(), callsign) != nullptr)
+	if (FindTarget(m_Plugin.CurrentTraffic(m_Airport), callsign) != nullptr)
 		m_Console.Follow(callsign);
 }
 
@@ -329,7 +361,7 @@ std::string CExeterScreen::AircraftAt(POINT point) const
 	if (OnPanel(point) || IsCovered(point))
 		return std::string();
 	const View view = inset ? InsetView(m_Console.settings, *m_Maps, m_Layout.inset) : m_View;
-	const std::string nearest = TargetAt(m_Plugin.CurrentTraffic(), m_Console.settings, view, point, REACH_PIXELS);
+	const std::string nearest = TargetAt(m_Plugin.CurrentTraffic(m_Airport), m_Console.settings, view, point, REACH_PIXELS);
 	if (!nearest.empty())
 		return nearest;
 	const std::vector<Hit>& hits = m_Painter.Hits();
@@ -341,13 +373,13 @@ std::string CExeterScreen::AircraftAt(POINT point) const
 
 bool CExeterScreen::OnPanel(POINT point) const
 {
-	return PtInRect(&m_Layout.panel, point) && (!PtInRect(&m_Layout.inset, point) || m_Console.settings.insetPlace == InsetPlace::Filters);
+	return m_Layout.IsOnPanel(point) && (!PtInRect(&m_Layout.inset, point) || IsPage(m_Console.settings.insetPlace));
 }
 
-// The menu, the keypad, the flags and the filter page.
+// The menu, the keypad, the flags and the filter page, and the box that opens the menu.
 bool CExeterScreen::OnButtons(POINT point) const
 {
-	return PtInRect(&m_Layout.menu, point) || (PtInRect(&m_Layout.inset, point) && OnPanel(point)) || std::any_of(std::begin(m_Layout.flags), std::end(m_Layout.flags),
+	return PtInRect(&m_Layout.menu, point) || (m_Layout.box && PtInRect(&m_Layout.panel, point)) || (PtInRect(&m_Layout.inset, point) && OnPanel(point)) || std::any_of(std::begin(m_Layout.flags), std::end(m_Layout.flags),
 		[&](const RECT& flag) { return PtInRect(&flag, point) != 0; });
 }
 
@@ -426,7 +458,7 @@ void CExeterScreen::ClickWindow(POINT point, int button)
 	const RECT map = m_Layout.map;
 	const POINT middle = m_Layout.Centre();
 	const GeoPoint centre = m_View.ToPlace({ static_cast<double>(middle.x), static_cast<double>(middle.y) });
-	m_Window.Click(m_Layout.screen, point, m_Console.settings);
+	m_Window.Click(m_Layout.screen, point, m_Console.settings, m_Console.Usual());
 	// Where the map has another size now, it still shows the same.
 	const RECT now = CurrentLayout().map;
 	if (!EqualRect(&map, &now))
@@ -439,7 +471,12 @@ void CExeterScreen::ClickPanel(POINT point, int button)
 		return;
 	for (int i = 0; i < FLAG_COUNT; ++i)
 		if (PtInRect(&m_Layout.flags[i], point))
-			m_Console.PressFlag(i);
+			return m_Console.PressFlag(i);
+	if (m_Layout.box && PtInRect(&m_Layout.panel, point))
+	{
+		m_Console.menuOpen = !m_Console.menuOpen;
+		return;
+	}
 	if (m_Console.settings.insetPlace == InsetPlace::Filters)
 		for (int cell = 0; cell < FILTER_ROWS * FILTER_COLUMNS; ++cell)
 		{
@@ -519,7 +556,7 @@ void CExeterScreen::OnMoveScreenObject(int ObjectType, const char* sObjectId, PO
 	}
 	if (ObjectType != LABEL_OBJECT || sObjectId == NULL)
 		return;
-	const Target* const target = FindTarget(m_Plugin.CurrentTraffic(), sObjectId);
+	const Target* const target = FindTarget(m_Plugin.CurrentTraffic(m_Airport), sObjectId);
 	if (target == nullptr)
 		return;
 	const Point plot = m_View.ToScreen(target->position);
@@ -543,7 +580,7 @@ void CExeterScreen::CarryOut(POINT point)
 			break;
 		case Request::Kind::Centre:
 		{
-			const Target* const target = FindTarget(m_Plugin.CurrentTraffic(), request.callsign);
+			const Target* const target = FindTarget(m_Plugin.CurrentTraffic(m_Airport), request.callsign);
 			MoveView(target != nullptr ? target->position : request.centre, m_Console.settings.range);
 			break;
 		}
@@ -555,6 +592,9 @@ void CExeterScreen::CarryOut(POINT point)
 			break;
 		case Request::Kind::Order:
 			GiveOrder(request, point);
+			break;
+		case Request::Kind::Airport:
+			SetAirport(request.airport);
 			break;
 		case Request::Kind::None:
 			break;
@@ -648,6 +688,14 @@ bool CExeterScreen::OnCompileCommand(const char* sCommandLine)
 		m_Window.open = !m_Window.open;
 	else if (words.size() == 2 && words[1] == "edit")
 		m_Plugin.EditMaps(*this);
+	else if (words.size() == 3 && words[1] == "airport")
+	{
+		const std::string airport = Capitals(std::string(words[2]));
+		if (m_Plugin.IsAirport(airport))
+			SetAirport(airport);
+		else
+			m_Plugin.Tell("There is no airport " + airport + " with a runway in the sector file, and no " + MapFileOf(airport) + " beside the plugin.");
+	}
 	else if (words.size() == 2 && instrument != std::end(INSTRUMENTS))
 		m_Console.settings.*instrument->shown = !(m_Console.settings.*instrument->shown);
 	else if (words.size() < 3 || (words.size() > 3 && words[1].substr(0, 2) != "cf"))

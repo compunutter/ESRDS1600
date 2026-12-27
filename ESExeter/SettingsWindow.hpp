@@ -38,13 +38,14 @@ public:
 
 	static std::vector<Row> Rows(const Settings& settings);
 	static void Step(Settings& settings, std::size_t row, int direction);
-	static void Reset(Settings& settings);
+	// To those that a new display has at the airport.
+	static void Reset(Settings& settings, const Settings& usual);
 
 	// Always wholly on the screen, as far as it fits.
 	Place PlaceOn(const RECT& screen) const;
 	bool Covers(const RECT& screen, POINT point) const;
 	void MoveTo(const RECT& screen, POINT corner);
-	void Click(const RECT& screen, POINT point, Settings& settings);
+	void Click(const RECT& screen, POINT point, Settings& settings, const Settings& usual = Settings());
 
 private:
 	POINT m_Moved = {};		// from where it opens

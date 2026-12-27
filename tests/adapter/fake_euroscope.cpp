@@ -67,8 +67,7 @@ struct World
 	std::vector<Runway> runways = { { "EGHH Bournemouth", { "08", "26" }, { true, false }, { true, false } },
 		{ "EGTE Exeter", { "08", "26" }, { false, true }, { true, false } } };
 	bool sectorSelected = false;
-	std::string displayName;
-	bool displayFlags[4] = {};
+	std::map<std::string, std::vector<bool>> displays;		// the types, each with its four flags
 	EuroScopePlugIn::CPlugIn* plugin = nullptr;
 };
 
@@ -164,9 +163,7 @@ CPlugIn::CPlugIn(int CompatibilityCode, const char* sPlugInName, const char*, co
 CPlugIn::~CPlugIn(void) {}
 void CPlugIn::RegisterDisplayType(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated)
 {
-	g_World.displayName = sDisplayName;
-	const bool flags[4] = { NeedRadarContent, GeoReferenced, CanBeSaved, CanBeCreated };
-	std::memcpy(g_World.displayFlags, flags, sizeof flags);
+	g_World.displays[sDisplayName] = { NeedRadarContent, GeoReferenced, CanBeSaved, CanBeCreated };
 }
 const char* CPlugIn::GetDataFromSettings(const char* sVariableName)
 {
@@ -342,7 +339,8 @@ void SaveWindow(HWND window, const std::string& path)
 }
 
 ESExeter::Settings g_Looks;		// as the display should have them
-ESExeter::Layout Panel() { return ESExeter::MakeLayout(RadarArea(), g_Looks); }
+bool g_Menu = false;			// whether the menu is open, where it can be closed
+ESExeter::Layout Panel() { return ESExeter::MakeLayout(RadarArea(), g_Looks, g_Menu); }
 
 POINT MiddleOf(const RECT& area) { return { (area.left + area.right) / 2, (area.top + area.bottom) / 2 }; }
 
@@ -458,10 +456,11 @@ DWORD PixelAt(LONG x, LONG y)
 // How many pixels in an area have a colour, which is red, green and blue here.
 int Count(const RECT& area, DWORD color)
 {
+	GdiFlush();
 	int count = 0;
 	for (LONG y = area.top; y < area.bottom; ++y)
 		for (LONG x = area.left; x < area.right; ++x)
-			count += PixelAt(x, y) == color ? 1 : 0;
+			count += (static_cast<const DWORD*>(g_Bits)[y * g_World.window.right + x] & 0xFFFFFF) == color ? 1 : 0;
 	return count;
 }
 
@@ -939,6 +938,12 @@ void TestDisplay(const std::string& folder, const GeoPoint& head)
 	CHECK(Find(6, "settings title") == nullptr);
 	Cell(MAIN);
 
+}
+
+// The displays beside the radar, and all that comes after them.
+void TestMore(const std::string& folder, const GeoPoint& head)
+{
+	Object hit;
 	// The wind display. It is over the map, and what is under it cannot be clicked.
 	CHECK(Find(7, "wind") == nullptr && g_Screen->OnCompileCommand(".rds wind"));
 	Draw();
@@ -1334,6 +1339,7 @@ void TestDisplay(const std::string& folder, const GeoPoint& head)
 	other->OnAsrContentLoaded(false);
 	Wait(300);
 	other->OnAsrContentToBeClosed();
+	Draw();
 }
 
 void TestEditor(HMODULE module, const std::string& folder, const std::string& mine)
@@ -1506,15 +1512,245 @@ void TestEditor(HMODULE module, const std::string& folder, const std::string& mi
 	Cell(MAIN);
 }
 
+std::vector<DWORD> PixelsOf(const RECT& area)
+{
+	GdiFlush();
+	std::vector<DWORD> pixels;
+	for (LONG y = area.top; y < area.bottom; ++y)
+	{
+		const DWORD* const row = static_cast<const DWORD*>(g_Bits) + y * g_World.window.right;
+		pixels.insert(pixels.end(), row + area.left, row + area.right);
+	}
+	return pixels;
+}
+
+// A display that EuroScope opens, with what is in the .asr now.
+EuroScopePlugIn::CRadarScreen* Open(const char* type)
+{
+	g_Screen = g_World.plugin->OnRadarScreenCreated(type, false, true, true, true);
+	CHECK(g_Screen != nullptr);
+	g_Screen->OnAsrContentLoaded(!g_World.asr.empty());
+	Draw();
+	Wait(300);
+	return g_Screen;
+}
+
+void Close(EuroScopePlugIn::CRadarScreen* screen)
+{
+	screen->OnAsrContentToBeClosed();
+	g_Screen = nullptr;
+}
+
+// Other airports than Exeter. The profile is one of Yeovilton.
+void TestAirports(const std::string& folder, const GeoPoint& head)
+{
+	const GeoPoint yeovilton = { 51.008269, -2.645494 }, southend = { 51.56889, 0.70056 }, teesside = { 54.51167, -1.41167 }, bournemouth = { 50.78, -1.8425 };
+	const auto is = [](double lat, double lon, const GeoPoint& place) { return ESExeter::DistanceNm({ lat, lon }, place) < 0.5; };
+	const auto middleIs = [&](const GeoPoint& place) { const GeoPoint middle = PlaceInMiddle(); return is(middle.lat, middle.lon, place); };
+	// The view moves with the next picture.
+	const auto goTo = [](const char* airport)
+	{
+		const bool known = g_Screen->OnCompileCommand((std::string(".rds airport ") + airport).c_str());
+		Wait(400);
+		return known;
+	};
+	const ESExeter::Settings exeter;
+	ESExeter::Settings box;
+	box.panel = ESExeter::PanelPlace::Box;
+	box.insetPlace = ESExeter::InsetPlace::ModeS;
+
+	// A new display is for the airport that the profile is named after, once the sector file is read.
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241020Z 25012KT 9999 FEW020 09/05 Q1009");
+	g_Looks = box;
+	EuroScopePlugIn::CRadarScreen* const first = Open("RDS1600 Radar");
+	Wait(1200);
+	CHECK(middleIs(yeovilton) && std::fabs(Range() - 20.0) < 0.1);
+	CHECK(saved("ExeterAirport") == "EGDY" && saved("ExeterPanel") == "2" && saved("ExeterCompass") == "0" && saved("ExeterRange") == "20");
+	CHECK(g_World.messages.empty());
+	// The status has the QNH of Yeovilton and not that of Exeter.
+	const RECT status = Panel().status;
+	const LONG pitch = (status.bottom - status.top) * 2 / 15;
+	const RECT pressure = { status.left, status.top + pitch * 4 + pitch / 3, status.right, status.top + pitch * 5 + pitch / 3 };
+	const std::vector<DWORD> without = PixelsOf(pressure);
+	g_World.plugin->OnNewMetarReceived("EGTE", "EGTE 241050Z 25012KT 9999 FEW020 09/05 Q1011");
+	Draw();
+	CHECK(PixelsOf(pressure) == without);
+	g_World.plugin->OnNewMetarReceived("EGDY", "EGDY 241050Z 25012KT 9999 FEW020 09/05 Q1013");
+	Draw();
+	CHECK(PixelsOf(pressure) != without);
+	Save(folder + "\\airport_egdy.bmp");
+
+	// The menu opens and closes with a click on the status. Without it the map is there.
+	const RECT menu = ESExeter::MakeLayout(RadarArea(), box, true).menu;
+	Object hit;
+	const std::size_t clicks = g_World.log.size();
+	CHECK(!Hit(MiddleOf(menu), hit) && g_World.log.size() == clicks + 1);
+	Click(MiddleOf(Panel().status));
+	g_Menu = true;
+	CHECK(Hit(MiddleOf(menu), hit) && hit.id == "panel");
+	Save(folder + "\\airport_menu.bmp");
+	Cell(RANGE_MINUS);
+	CHECK(std::fabs(Range() - 30.0) < 0.15 && middleIs(yeovilton));
+	Cell(ENG);
+	Cell(6);
+	// The codes from A to Z: EGDY, EGMC, EGNV and EGTE.
+	Save(folder + "\\airport_choice.bmp");
+	Cell(1);
+	Wait(400);
+	g_Menu = false;
+	CHECK(middleIs(southend) && std::fabs(Range() - 20.0) < 0.1 && saved("ExeterAirport") == "EGMC");
+	Click(MiddleOf(Panel().status));
+	Click(MiddleOf(Panel().status));
+	CHECK(middleIs(southend) && !Hit(MiddleOf(menu), hit));
+	Save(folder + "\\airport_egmc.bmp");
+
+	// By the command, which takes small letters too.
+	g_Looks = exeter;
+	g_Looks.panel = ESExeter::PanelPlace::Right;
+	CHECK(goTo("egnv") && middleIs(teesside) && std::fabs(Range() - 40.0) < 0.15);
+	CHECK(saved("ExeterAirport") == "EGNV" && saved("ExeterPanel") == "1" && saved("ExeterCompass") == "1");
+	Save(folder + "\\airport_egnv.bmp");
+	Cell(RANGE_MINUS);
+	CHECK(std::fabs(Range() - 50.0) < 0.2);
+	// Exeter has everything as it was.
+	g_Looks = exeter;
+	CHECK(goTo("EGTE") && Centred(head) && std::fabs(Range() - 40.0) < 0.15);
+	CHECK(saved("ExeterAirport") == "EGTE" && saved("ExeterMap") == "4" && saved("ExeterPanel") == "0" && saved("ExeterInset") == "1");
+	Save(folder + "\\airport_egte.bmp");
+	// One without a file, and one that there is not.
+	CHECK(goTo("EGHH") && middleIs(bournemouth) && g_World.messages.empty());
+	Save(folder + "\\airport_eghh.bmp");
+	CHECK(goTo("ZZZZ") && middleIs(bournemouth) && saved("ExeterAirport") == "EGHH");
+	CHECK(g_World.messages.size() == 1 && g_World.messages[0].find("There is no airport ZZZZ") == 0);
+	CHECK(goTo("Exeter") && g_World.messages.size() == 2 && saved("ExeterAirport") == "EGHH");
+	g_World.messages.clear();
+
+	// One that the user has made a file for, beside the plugin.
+	const std::string own = folder + "\\ESExeter_EGHI.txt";
+	std::ofstream(own, std::ios::binary) << "NAME:Solent\nRADAR:50.95:-1.35:60\nAIRFIELD:{ICAO}\nSET:Range:25\nLAYER:line\nCENTRELINE:{ICAO}:10:line\nMAP:1:ONE:line\n";
+	CHECK(goTo("EGHI") && middleIs({ 50.95, -1.35 }) && std::fabs(Range() - 25.0) < 0.1);
+
+	// The map editor has the maps of the airport, and a file for each.
+	const std::string mine = folder + "\\ESExeter_EGDY_MyMaps.txt", exeters = folder + "\\ESExeter_MyMaps.txt";
+	DeleteFileA(mine.c_str());
+	g_Looks = box;
+	CHECK(goTo("EGDY") && middleIs(yeovilton));
+	CHECK(g_Screen->OnCompileCommand(".rds edit") && Editor() != NULL && TextOf(Editor()) == "Yeovilton Radar - Edit Maps");
+	CHECK(TextOf(Part(NAME_FIELD)) == "YEOVILTON" && TickOf("Yeovilton layers") == 1 && TickOf("Minimum altitudes") == 2);
+	SaveWindow(Editor(), folder + "\\airport_editor.bmp");
+	const std::vector<DWORD> usual = PixelsOf(Panel().map);
+	Tick("Minimum altitudes");
+	Wait(100);
+	CHECK(TickOf("Minimum altitudes") == 0 && Has(mine, "MAP:1:YEOVILTON:") && !Has(mine, "smaa") && PixelsOf(Panel().map) != usual);
+	CHECK(GetFileAttributesA(exeters.c_str()) == INVALID_FILE_ATTRIBUTES);
+	// It goes along with the display.
+	g_Looks = exeter;
+	CHECK(goTo("EGTE"));
+	Wait(300);
+	CHECK(TextOf(Editor()) == "Exeter Radar - Edit Maps" && TickOf("Exeter layers") == 1 && TextOf(Part(NAME_FIELD)) == "STD 40 MILE PLUS");
+	g_Looks = box;
+	CHECK(goTo("EGDY"));
+	Wait(300);
+	CHECK(TextOf(Editor()) == "Yeovilton Radar - Edit Maps" && TickOf("Minimum altitudes") == 0);
+	Push(CLOSE_BUTTON);
+
+	// Another display for Exeter at the same time, of the type that has always been for it. A view that
+	// was saved when there was no other airport says nothing of one.
+	const std::map<std::string, std::string> kept = g_World.asr;
+	g_World.asr = { { "ExeterRange", "60" }, { "ExeterMap", "2" }, { "ExeterInset", "1" } };
+	g_World.stored = 0;
+	g_Looks = exeter;
+	const double scale = Panel().Radius() / 60.0;
+	g_World.middleLat = head.lat;
+	g_World.scale = scale;
+	EuroScopePlugIn::CRadarScreen* const second = Open("Exeter Radar");
+	Wait(300);
+	CHECK(g_World.stored == 0 && g_World.scale == scale && g_World.asr.count("ExeterAirport") == 0);
+	CHECK(second->OnCompileCommand(".rds range 45") && saved("ExeterRange") == "45" && g_World.asr.count("ExeterAirport") == 0);
+	second->OnAsrContentToBeSaved();
+	CHECK(saved("ExeterAirport") == "EGTE");
+	Close(second);
+	Close(first);
+
+	// The saved display says what it is for, whatever the profile and the type.
+	for (const char* type : { "RDS1600 Radar", "Exeter Radar" })
+	{
+		g_World.asr = kept;
+		g_World.asr["ExeterAirport"] = "EGMC";
+		g_World.asr["ExeterRange"] = "35";
+		g_World.stored = 0;
+		g_Looks = box;
+		g_World.scale = Panel().Radius() / 35.0;
+		EuroScopePlugIn::CRadarScreen* const again = Open(type);
+		CHECK(again->OnCompileCommand(".rds edit") && TextOf(Editor()) == "Southend Radar - Edit Maps");
+		CHECK(g_World.stored == 0 && g_World.asr["ExeterAirport"] == "EGMC");
+		Close(again);
+		CHECK(Editor() == NULL);
+	}
+	CHECK(g_World.messages.empty());
+	DeleteFileA(own.c_str());
+	DeleteFileA(mine.c_str());
+}
+
+// Unloading does not wait long and leaves nothing behind that could still run.
+void Unload(HMODULE module)
+{
+	const auto exit = reinterpret_cast<void (*)()>(GetProcAddress(module, "EuroScopePlugInExit"));
+	const ULONGLONG start = GetTickCount64();
+	exit();
+	CHECK(GetTickCount64() - start < 1000);
+	CHECK(FreeLibrary(module));
+	CHECK(GetModuleHandleA("ESExeter.dll") == NULL);
+	Wait(500);
+	CHECK(Editor() == NULL);
+	WNDCLASSA kind;
+	CHECK(!GetClassInfoA(module, "ESExeterMapEditor", &kind));
+}
+
+// Where the sector file comes from, and what the user is told of it.
+void TestSector(const std::string& profile, const std::string& sector)
+{
+	const std::string from = "The maps are from ";
+	const auto said = [&](const char* command)
+	{
+		g_World.messages.clear();
+		CHECK(g_World.plugin->OnCompileCommand(command));
+		Wait(1200);
+		return g_World.messages.size() == 1 ? g_World.messages[0] : std::string();
+	};
+	CHECK(said(".rds reload") == from + sector);
+
+	// The profile names a folder that is gone. The maps then come from the controller pack, where
+	// there is one, and otherwise the user is told how to choose.
+	std::ofstream(profile, std::ios::binary) << "Settings\tsector\tC:\\Users\\nobody\\Documents\\EuroScope\\UK\\Data\\Sector\\UK.sct\r\n";
+	const std::string moved = said(".rds reload");
+	std::printf("%s\n", moved.c_str());
+	CHECK(moved.find("There is no C:\\Users\\nobody") == 0);
+	CHECK(moved.find(from) != std::string::npos || moved.find(".rds sector") != std::string::npos);
+	CHECK(said(".rds sector C:\\nowhere\\at all.sct") == "There is no C:\\nowhere\\at all.sct" && g_World.settings.empty());
+	CHECK(said((".rds sector " + sector).c_str()) == from + sector && g_World.settings["SectorFile"] == sector);
+	CHECK(said(".rds reload") == from + sector);
+	CHECK(said(".rds sector auto") == moved && g_World.settings["SectorFile"].empty());
+	CHECK(!g_World.plugin->OnCompileCommand(".rds sectors") && !g_World.plugin->OnCompileCommand(".rds range 20"));
+
+	// Asked for twice at once, the second is not lost.
+	g_World.messages.clear();
+	CHECK(g_World.plugin->OnCompileCommand(".rds reload") && g_World.plugin->OnCompileCommand((".rds sector " + sector).c_str()));
+	Wait(1500);
+	CHECK(g_World.messages.size() == 1 && g_World.messages[0] == from + sector);
+	CHECK(g_World.plugin->OnCompileCommand(".rds reload"));
+	Draw();
+}
+
 // The parts can be run at the same time, each with a folder of its own.
 extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 {
 	if (count < 4)
-		return std::puts("run <ESExeter.dll> <sector file> <folder for pictures> [display|maps]"), 2;
+		return std::puts("run <ESExeter.dll> <sector file> <folder for pictures> [display|more|maps|airports]"), 2;
 	const std::string folder = arguments[3], part = count > 4 ? arguments[4] : "";
 
 	// A profile that names the sector file, for the plugin to find.
-	const std::string profile = folder + "\\adapter_test.prf";
+	const std::string profile = folder + (part == "airports" ? "\\EGDY_RDS1600.prf" : "\\adapter_test.prf");
 	std::ofstream(profile, std::ios::binary) << "Settings\tsector\t" << arguments[2] << "\r\n";
 	SetEnvironmentVariableA("ESEXETER_PROFILE", profile.c_str());
 
@@ -1546,15 +1782,29 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	g_MouseWindow = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, g_World.window.right, g_World.window.bottom, NULL, NULL, NULL, NULL);
 	typedef void (*Init)(EuroScopePlugIn::CPlugIn**);
 	const Init init = reinterpret_cast<Init>(GetProcAddress(module, "EuroScopePlugInInit"));
-	const auto exit = reinterpret_cast<void (*)()>(GetProcAddress(module, "EuroScopePlugInExit"));
-	CHECK(init != NULL && exit != NULL);
+	CHECK(init != NULL && GetProcAddress(module, "EuroScopePlugInExit") != NULL);
 	init(&g_World.plugin);
 	CHECK(g_World.plugin != nullptr);
-	CHECK(g_World.displayName == "Exeter Radar" && !g_World.displayFlags[0] && g_World.displayFlags[1] && g_World.displayFlags[2] && g_World.displayFlags[3]);
+	const std::vector<bool> flags = { false, true, true, true };
+	CHECK(g_World.displays.size() == 2 && g_World.displays["Exeter Radar"] == flags && g_World.displays["RDS1600 Radar"] == flags);
 	CHECK(g_World.plugin->OnRadarScreenCreated("Something else", true, true, true, true) == NULL);
 
-	// A new display comes up on Exeter at 40 miles, whatever EuroScope showed.
 	const GeoPoint head = { 50.730280, -3.417222 };
+	const auto finish = [&]
+	{
+		Unload(module);
+		for (const std::string& file : { profile, mine, copy })
+			DeleteFileA(file.c_str());
+		std::printf("%d checks, %d failed\n", g_Checked, g_Failed);
+		return g_Failed == 0 ? 0 : 1;
+	};
+	if (part == "airports")
+	{
+		TestAirports(folder, head);
+		return finish();
+	}
+
+	// A new display comes up on Exeter at 40 miles, whatever EuroScope showed.
 	g_Screen = g_World.plugin->OnRadarScreenCreated("Exeter Radar", false, true, true, true);
 	CHECK(g_Screen != nullptr);
 	g_Screen->OnAsrContentLoaded(false);
@@ -1579,43 +1829,17 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(Find(3, "EXS4PB") != nullptr && Find(4, "EXS4PB") != nullptr && Find(4, "EXS4PB")->moveable);
 	CHECK(Find(3, "PARKED") == nullptr && Find(3, "FARAWAY") == nullptr && Find(3, "GLIDER") == nullptr);
 
-	if (part != "maps")
+	if (part.empty() || part == "display")
 		TestDisplay(folder, head);
-	if (part != "display")
+	if (part.empty() || part == "more")
+		TestMore(folder, head);
+	if (part.empty() || part == "maps")
 		TestEditor(module, folder, mine);
 
 	// Nothing was said while the profile named a sector file that is there.
 	CHECK(g_World.messages.empty());
-	const std::string sector = arguments[2], from = "The maps are from ";
-	const auto said = [&](const char* command)
-	{
-		g_World.messages.clear();
-		CHECK(g_World.plugin->OnCompileCommand(command));
-		Wait(1200);
-		return g_World.messages.size() == 1 ? g_World.messages[0] : std::string();
-	};
-	CHECK(said(".rds reload") == from + sector);
-
-	// The profile names a folder that is gone. The maps then come from the controller pack, where
-	// there is one, and otherwise the user is told how to choose.
-	std::ofstream(profile, std::ios::binary) << "Settings\tsector\tC:\\Users\\nobody\\Documents\\EuroScope\\UK\\Data\\Sector\\UK.sct\r\n";
-	const std::string moved = said(".rds reload");
-	std::printf("%s\n", moved.c_str());
-	CHECK(moved.find("There is no C:\\Users\\nobody") == 0);
-	CHECK(moved.find(from) != std::string::npos || moved.find(".rds sector") != std::string::npos);
-	CHECK(said(".rds sector C:\\nowhere\\at all.sct") == "There is no C:\\nowhere\\at all.sct" && g_World.settings.empty());
-	CHECK(said((".rds sector " + sector).c_str()) == from + sector && g_World.settings["SectorFile"] == sector);
-	CHECK(said(".rds reload") == from + sector);
-	CHECK(said(".rds sector auto") == moved && g_World.settings["SectorFile"].empty());
-	CHECK(!g_World.plugin->OnCompileCommand(".rds sectors") && !g_World.plugin->OnCompileCommand(".rds range 20"));
-
-	// Asked for twice at once, the second is not lost.
-	g_World.messages.clear();
-	CHECK(g_World.plugin->OnCompileCommand(".rds reload") && g_World.plugin->OnCompileCommand((".rds sector " + sector).c_str()));
-	Wait(1500);
-	CHECK(g_World.messages.size() == 1 && g_World.messages[0] == from + sector);
-	CHECK(g_World.plugin->OnCompileCommand(".rds reload"));
-	Draw();
+	if (part.empty() || part == "display")
+		TestSector(profile, arguments[2]);
 	// The map editor goes with the display that it is for, also with a name that is not finished.
 	CHECK(g_Screen->OnCompileCommand(".rds edit") && Editor() != NULL);
 	SetFocus(Part(NAME_FIELD));
@@ -1631,19 +1855,5 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	CHECK(last->OnCompileCommand(".rds edit") && Editor() != NULL);
 	g_Screen = nullptr;
 
-	// Unloading does not wait long and leaves nothing behind that could still run.
-	const ULONGLONG start = GetTickCount64();
-	exit();
-	CHECK(GetTickCount64() - start < 1000);
-	CHECK(FreeLibrary(module));
-	CHECK(GetModuleHandleA("ESExeter.dll") == NULL);
-	Wait(500);
-	CHECK(Editor() == NULL);
-	WNDCLASSA kind;
-	CHECK(!GetClassInfoA(module, "ESExeterMapEditor", &kind));
-	DeleteFileA(profile.c_str());
-	DeleteFileA(mine.c_str());
-	DeleteFileA(copy.c_str());
-	std::printf("%d checks, %d failed\n", g_Checked, g_Failed);
-	return g_Failed == 0 ? 0 : 1;
+	return finish();
 }

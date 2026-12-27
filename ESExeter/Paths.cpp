@@ -103,6 +103,13 @@ std::string Lower(std::string text)
 	return text;
 }
 
+std::string Capitals(std::string text)
+{
+	for (char& letter : text)
+		letter = letter >= 'a' && letter <= 'z' ? static_cast<char>(letter - 'a' + 'A') : letter;
+	return text;
+}
+
 std::string Trim(const std::string& text)
 {
 	const char* blanks = " \t\r\n";

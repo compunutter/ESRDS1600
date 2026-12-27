@@ -9,7 +9,8 @@
 namespace ESExeter
 {
 
-const int TRANSITION_ALTITUDE = 3000;	// feet, at Exeter
+const int TRANSITION_ALTITUDE = 3000;	// feet, at Exeter and most other places outside controlled airspace
+const int TRANSITION_LAYER = 1000;		// feet, at Exeter
 
 enum class Trend { None, Level, Up, Down };
 
@@ -29,11 +30,12 @@ struct Label
 // Feet above sea level from feet on 1013.
 int AltitudeFrom(int flightLevel, int qnh);
 
-// Flight level in hundreds of feet; 0 without a QNH.
-int TransitionLevel(int qnh);
+// Flight level in hundreds of feet; 0 without a QNH. The lowest one ending in 0 or 5 that is above the
+// transition altitude by at least the layer.
+int TransitionLevel(int qnh, int altitude = TRANSITION_ALTITUDE, int layer = TRANSITION_LAYER);
 
 // "A30" up to the transition altitude, "044" above it. All flight levels without a QNH.
-std::string LevelText(int flightLevel, int qnh);
+std::string LevelText(int flightLevel, int qnh, int transitionAltitude = TRANSITION_ALTITUDE);
 
 // One of the three codes for trouble.
 bool IsEmergency(const Target& target);
@@ -53,6 +55,6 @@ bool HidesCodes(const Settings& settings);
 
 // What stands beside a plot. The full label is that of an aircraft under the pointer or
 // selected.
-Label MakeLabel(const Target& target, const Settings& settings, int qnh, bool full);
+Label MakeLabel(const Target& target, const Settings& settings, int qnh, bool full, int transitionAltitude = TRANSITION_ALTITUDE);
 
 } // namespace ESExeter

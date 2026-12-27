@@ -34,7 +34,7 @@ void Visit(SettingsType& settings, Visitor&& visitor)
 	visitor("Speed", settings.speed, false, true);
 	visitor("Plan", settings.plan, false, true);
 	visitor("LargeLabels", settings.largeLabels, false, true);
-	visitor("Inset", settings.insetPlace, InsetPlace::FirstFinal, InsetPlace::Filters);
+	visitor("Inset", settings.insetPlace, InsetPlace::FirstFinal, InsetPlace::Nothing);
 	visitor("InsetMap", settings.insetMap, 0, 99);
 	visitor("InsetRange", settings.insetRange, 1.0, 100.0);
 	visitor("InsetLat", settings.insetLat, -90.0, 90.0);
@@ -60,6 +60,8 @@ void Visit(SettingsType& settings, Visitor&& visitor)
 	visitor("Rvr", settings.rvr, false, true);
 	visitor("RvrX", settings.rvrX, 0.0, 1.0);
 	visitor("RvrY", settings.rvrY, 0.0, 1.0);
+	visitor("Panel", settings.panel, PanelPlace::Left, PanelPlace::Box);
+	visitor("Compass", settings.compass, false, true);
 	for (int i = 0; i < CODE_FILTERS; ++i)
 	{
 		char name[16];
@@ -105,6 +107,25 @@ void Settings::Load(const std::string& name, const std::string& text)
 			static_cast<double>(lowest), static_cast<double>(highest));
 		value = static_cast<std::decay_t<decltype(value)>>(number);
 	});
+}
+
+void Settings::TakeLooks(const Settings& other)
+{
+	font = other.font;
+	panelText = other.panelText;
+	mapText = other.mapText;
+	labelText = other.labelText;
+	smooth = other.smooth;
+	cross = other.cross;
+	clutter = other.clutter;
+	monitor = other.monitor;
+	windSize = other.windSize;
+	for (const InstrumentSettings& instrument : INSTRUMENTS)
+	{
+		this->*instrument.shown = other.*instrument.shown;
+		this->*instrument.x = other.*instrument.x;
+		this->*instrument.y = other.*instrument.y;
+	}
 }
 
 const std::vector<std::string>& Settings::Names()

@@ -70,6 +70,7 @@ private:
 
 	bool HasMap() const { return m_Maps != nullptr && m_Map < m_Maps->plans.size(); }
 	const MapPlan& Plan() const { return m_Maps->plans[m_Map]; }
+	std::string Title() const;
 	void Choose(int number);
 	void ShowMap();
 	void ShowTree();
