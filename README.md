@@ -11,7 +11,7 @@ It was called ESExeter up to version 0.3.0. See [below](#coming-from-esexeter) f
 | | Exeter | Yeovilton | Southend | Teesside | Any other |
 |---|---|---|---|---|---|
 | Code | EGTE | EGDY | EGMC | EGNV | |
-| Made after | Photographs of 2019 and 2022, see [below](#the-real-display) | One photograph, May 2024 | One photograph from the side, December 2019 | One small photograph | None |
+| Made after | Photographs of 2019 and 2022, see [below](#the-real-display) | One photograph, May 2024, and the colours of Brize Norton | One photograph from the side, December 2019 | One small photograph | None |
 | Panel | Left | Box at the bottom right, Mode S page at the top left | As Yeovilton | Right | Left |
 
 ![Yeovilton with the menu open](docs/yeovilton.png)
@@ -52,7 +52,7 @@ The panel, the menu and what the buttons do are those of Exeter, because they ar
 
 | Airport | Known from the photograph | Not known, or a guess |
 |---|---|---|
-| Yeovilton | Colours, the box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are those of the photograph, as the sector file has those of another year | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. One more altitude at the left edge cannot be read. Maps 2 to 4 |
+| Yeovilton | The box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are those of the photograph, as the sector file has those of another year. The colours are measured in two pictures of the RDS1600 at Brize Norton that were taken from the computer itself, as the photograph is paler than the screen | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. One more altitude at the left edge cannot be read. The colours of the Mode S page, the coast and the aircraft, which are not in the pictures of Brize Norton. Maps 2 to 4 |
 | Southend | Colours, the box, the Mode S page, `Southend Selex`. The transition level in it fits a transition altitude of 6000 feet. Places that are not in the sector file are right to about 1 nm | What the green line in the west and the coloured areas on map 3 are. The primary radar is off in the photograph and on here. All map names |
 | Teesside | Colours, the panel on the right, the inset with the final for 23, the map name, which can almost be read | The size of the filled finals, the transition altitude of 6000 feet, and all other maps |
 
@@ -352,7 +352,7 @@ The files of the other airports have the same lines, and some that Exeter does n
 | `AREA:AIRSPACE:EGD012:danger:D012:45` | With how much of the colour in per cent |
 | `IFANY:LINES:AIRSPACE:EGDY*:cta:SOLID:1` | Any of these lines, without a message when the sector file does not have it |
 
-The colours `panel`, `page`, `page_title`, `page_line`, `page_text`, `page_value` and `message_text` are for panels that are not in the colour of the map. Without them those of the map and the panel are used.
+The colours `panel`, `page`, `page_title`, `page_line`, `page_text`, `page_value`, `message_text` and `flag_text` are for panels that are not in the colour of the map. The last is for text on what is lit. Without them those of the map and the panel are used.
 
 The northern boundary is a line of nine points in that file, which are corners of the Cardiff and Bristol CTAs in the sector file of AIRAC 2026/13. The whole of both is on map 9. The long line east of Exeter on map 4 is three points, which are corners of the West and Southern CTAs. Neither follows the AIRAC cycle, so check them when those change. The unit tests compare the eastern one with the sector file.
 

@@ -10,26 +10,29 @@
 NAME:Yeovilton
 
 ; ---- colours -----------------------------------------------------------------------------
-; From the photograph, a little darker, as the room is reflected in the screen.
-COLOUR:background:84:140:142
-COLOUR:panel:78:132:136
-COLOUR:panel_line:38:66:84
-COLOUR:panel_dim:104:160:160
-COLOUR:panel_text:238:248:244
-COLOUR:panel_data:206:240:112
-COLOUR:panel_value:238:248:244
-COLOUR:flag_on:176:216:150
+; Measured in two pictures of the RDS1600 at Brize Norton, from a presentation. They were taken from the
+; computer itself, and not off a screen with the room in it as the photograph of Yeovilton was. What is
+; only at Yeovilton has the nearest of those colours, and the aircraft are as in the photograph.
+COLOUR:background:66:93:88
+COLOUR:panel:90:132:123
+COLOUR:panel_line:35:52:49
+COLOUR:panel_dim:112:157:136
+COLOUR:panel_text:177:225:171
+COLOUR:panel_data:160:207:12
+COLOUR:panel_value:177:225:171
+COLOUR:flag_on:177:225:171
+COLOUR:flag_text:90:132:123
 COLOUR:caution:240:136:62
 COLOUR:warning:236:74:60
 COLOUR:message_text:30:36:40
-COLOUR:page:108:192:188
-COLOUR:page_title:212:246:234
-COLOUR:page_line:36:84:104
-COLOUR:page_text:240:252:248
-COLOUR:page_value:30:52:66
-COLOUR:compass:226:240:238
-COLOUR:compass_text:226:240:238
-COLOUR:ring:30:52:60
+COLOUR:page:90:132:123
+COLOUR:page_title:177:225:171
+COLOUR:page_line:35:52:49
+COLOUR:page_text:177:225:171
+COLOUR:page_value:177:225:171
+COLOUR:compass:166:185:173
+COLOUR:compass_text:166:185:173
+COLOUR:ring:8:58:82
 COLOUR:ssr:255:255:255
 COLOUR:vector:240:248:246
 COLOUR:paint:255:236:140
@@ -39,21 +42,21 @@ COLOUR:bearing:255:236:150
 COLOUR:df:255:255:255
 COLOUR:cursor:120:240:255
 
-COLOUR:coast:34:58:66
-COLOUR:airway:214:236:240
-COLOUR:cta:214:236:240
-COLOUR:controlled:150:206:226
-COLOUR:base:58:92:100
-COLOUR:danger:150:96:100
-COLOUR:danger_active:142:80:88
-COLOUR:zone:12:26:32
-COLOUR:smaa:24:44:54
-COLOUR:chart_text:16:34:70
-COLOUR:centreline:232:244:242
-COLOUR:fix:150:246:238
-COLOUR:fix_minor:150:226:220
-COLOUR:approach:150:246:238
-COLOUR:place:150:246:238
+COLOUR:coast:26:37:35
+COLOUR:airway:126:158:152
+COLOUR:cta:126:158:152
+COLOUR:controlled:255:255:255
+COLOUR:base:122:150:145
+COLOUR:danger:110:62:60
+COLOUR:danger_active:145:0:0
+COLOUR:zone:0:0:0
+COLOUR:smaa:22:32:30
+COLOUR:chart_text:4:8:8
+COLOUR:centreline:124:156:150
+COLOUR:fix:101:199:172
+COLOUR:fix_minor:94:177:154
+COLOUR:approach:101:199:172
+COLOUR:place:94:177:154
 
 ; ---- the site ----------------------------------------------------------------------------
 ; The sector file has no radar head for Yeovilton. In the photograph the rings are about the airfield.
@@ -84,10 +87,11 @@ LAYER:coast
 TITLE:Coastline
 LINES:GEO:Coastline (Medium Detail) GB Main Coastline:coast:SOLID:1
 
-; All of them filled as one, so that it is not lighter where one is above another.
+; All of them filled as one, so that it is not lighter where one is above another. It is only a little
+; lighter than the rest of the map.
 LAYER:airspace
 TITLE:Controlled airspace
-FILL:AIRSPACE:Cotswold CTA|Severn CTA|EGGD Bristol CTA|EGFF Cardiff CTA|Berry Head CTA|West CTA|Southern CTA|Portsmouth CTA|Solent CTA|EGHH Bournemouth CTR:controlled:50
+FILL:AIRSPACE:Cotswold CTA|Severn CTA|EGGD Bristol CTA|EGFF Cardiff CTA|Berry Head CTA|West CTA|Southern CTA|Portsmouth CTA|Solent CTA|EGHH Bournemouth CTR:controlled:4
 LINES:AIRSPACE:Cotswold CTA:cta:DOT:1
 LINES:AIRSPACE:Severn CTA:cta:DOT:1
 LINES:AIRSPACE:EGGD Bristol CTA:cta:DOT:1
@@ -111,22 +115,22 @@ TEXTS:*Airspace Bases*:PLAIN:base
 ; Which are filled is chosen under MAPS, DANGER AREAS. All are at first.
 LAYER:danger
 TITLE:Danger areas
-AREA:AIRSPACE:EGD012:danger_active:D012:45
-AREA:AIRSPACE:EGD013:danger_active:D013:45
-AREA:AIRSPACE:EGD014:danger_active:D014:45
-AREA:AIRSPACE:EGD015:danger_active:D015:45
-AREA:AIRSPACE:EGD017:danger_active:D017:45
-AREA:AIRSPACE:EGD021:danger_active:D021:45
-AREA:AIRSPACE:EGD023:danger_active:D023:45
-AREA:AIRSPACE:EGD026:danger_active:D026:45
-AREA:AIRSPACE:EGD123:danger_active:D123:45
-AREA:AIRSPACE:EGD124:danger_active:D124:45
-AREA:AIRSPACE:EGD125:danger_active:D125:45
-AREA:AIRSPACE:EGD126:danger_active:D126:45
-AREA:AIRSPACE:EGD128:danger_active:D128:45
-AREA:AIRSPACE:EGR153:danger_active:R153:45
+AREA:AIRSPACE:EGD012:danger_active:D012:14
+AREA:AIRSPACE:EGD013:danger_active:D013:14
+AREA:AIRSPACE:EGD014:danger_active:D014:14
+AREA:AIRSPACE:EGD015:danger_active:D015:14
+AREA:AIRSPACE:EGD017:danger_active:D017:14
+AREA:AIRSPACE:EGD021:danger_active:D021:14
+AREA:AIRSPACE:EGD023:danger_active:D023:14
+AREA:AIRSPACE:EGD026:danger_active:D026:14
+AREA:AIRSPACE:EGD123:danger_active:D123:14
+AREA:AIRSPACE:EGD124:danger_active:D124:14
+AREA:AIRSPACE:EGD125:danger_active:D125:14
+AREA:AIRSPACE:EGD126:danger_active:D126:14
+AREA:AIRSPACE:EGD128:danger_active:D128:14
+AREA:AIRSPACE:EGR153:danger_active:R153:14
 ; Most of this one is behind the Mode S page in the photograph. It is no longer in the sector file.
-DISC:danger_active:45:Bridgwater Bay:51.2258,-3.2219:5
+DISC:danger_active:14:Bridgwater Bay:51.2258,-3.2219:5
 
 LAYER:dangeredges
 TITLE:Danger area outlines
@@ -137,15 +141,15 @@ LINES:AIRSPACE:EGR1*:danger:SOLID:1
 ; Dark, and darker where two are above each other.
 LAYER:zones
 TITLE:Aerodrome zones
-FILL:AIRSPACE:EGDY Yeovilton MATZ:zone:30
-FILL:AIRSPACE:EGDI Merryfield MATZ:zone:34
-FILL:AIRSPACE:EGHG Westland ATZ:zone:38
-FILL:AIRSPACE:EGTU Dunkeswell ATZ:zone:38
-FILL:AIRSPACE:EGHA Compton ATZ:zone:38
-FILL:AIRSPACE:EGDM Boscombe Down MATZ:zone:30
+FILL:AIRSPACE:EGDY Yeovilton MATZ:zone:25
+FILL:AIRSPACE:EGDI Merryfield MATZ:zone:28
+FILL:AIRSPACE:EGHG Westland ATZ:zone:31
+FILL:AIRSPACE:EGTU Dunkeswell ATZ:zone:31
+FILL:AIRSPACE:EGHA Compton ATZ:zone:31
+FILL:AIRSPACE:EGDM Boscombe Down MATZ:zone:25
 ; Two discs that the sector file does not have. The first is where the gliding site The Park is.
-DISC:zone:38:The Park:51.1284,-2.2455:2
-DISC:zone:38:Near Longleat:51.1882,-2.2675:0.67
+DISC:zone:31:The Park:51.1284,-2.2455:2
+DISC:zone:31:Near Longleat:51.1882,-2.2675:0.67
 
 LAYER:fields
 TITLE:Aerodromes and fixes

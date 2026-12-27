@@ -197,6 +197,12 @@ double PixelsPerNm(const View& view, const GeoPoint& at)
 	return std::hypot(north.x - here.x, north.y - here.y);
 }
 
+// Text on a flag or a button that is lit.
+Color OnLit(const MapSet& maps)
+{
+	return maps.ColorOf(maps.colors.count("flag_text") != 0 ? "flag_text" : "message_text", "background");
+}
+
 } // namespace
 
 double MeasureRange(const View& view, const Layout& layout)
@@ -1242,7 +1248,7 @@ void Painter::DrawFlags(HDC context, const Frame& frame)
 {
 	const Layout& layout = frame.layout;
 	const MapSet& maps = *frame.maps;
-	const Color text = maps.ColorOf("panel_text"), dark = maps.ColorOf("message_text", "background");
+	const Color text = maps.ColorOf("panel_text"), dark = OnLit(maps);
 
 	const char* const names[FLAG_COUNT] = { "DF", "SSR", "CCS", "U/C", "O'RIDE" };
 	const Selected font(context, m_Fonts[PanelFont]);
@@ -1305,7 +1311,7 @@ void Painter::DrawButton(HDC context, const MapSet& maps, const RECT& area, cons
 	const std::string first = label.substr(0, split);
 	const std::string second = split == std::string::npos ? std::string() : label.substr(split + 1);
 	const long centre = (area.left + area.right) / 2, middle = (area.top + area.bottom) / 2;
-	const Color color = lit ? maps.ColorOf("message_text", "background") : maps.ColorOf(dim ? "panel_dim" : "panel_text");
+	const Color color = lit ? OnLit(maps) : maps.ColorOf(dim ? "panel_dim" : "panel_text");
 	Write(context, centre, second.empty() ? middle - size * 9 / 16 : middle - size * 9 / 8, first, color, TA_CENTER | TA_TOP);
 	if (!second.empty())
 		Write(context, centre, middle, second, color, TA_CENTER | TA_TOP);
