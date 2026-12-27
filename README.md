@@ -92,7 +92,7 @@ The line above the menu says what the mouse buttons do at the moment.
 | FILTER SETUP | The two levels, at first FL195 and FL000, and the code of each code filter with **IN** or **OUT** |
 | LABELS | Where they are and what is in them |
 | CHAN SELECT | Primary and secondary radar |
-| RANGE +, RANGE - | To the next of 5, 10, 15, 20, 30, 40, 50, 60, 80, 100 and 120 nm |
+| RANGE +, RANGE - | **+** zooms in and **-** zooms out, to the next of 5, 10, 15, 20, 30, 40, 50, 60, 80, 100 and 120 nm |
 | CURSOR CONTROL | Range and bearing lines between aircraft or places, and centring on the radar, a point or the selected aircraft |
 | TRAILS VECTORS | |
 | DEFAULT | **RESTORE** puts back everything that the menu sets, other than the QNH, the active danger areas and what is under ENG > DISPLAY SETTINGS |

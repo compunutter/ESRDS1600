@@ -406,7 +406,7 @@ void PressQuickly(POINT point, int times, Second second)
 void Cell(int index) { Click(MiddleOf(Panel().cells[index])); }
 
 // The buttons of the main menu, and the one that leads back to it.
-enum { MAPS, QNH_ENTRY, CODE_CALLSIGN, PAGE_SELECT, FILTER_SELECT, FILTER_SETUP, LABELS, CHAN_SELECT, RANGE_UP, RANGE_DOWN, CURSOR_CONTROL,
+enum { MAPS, QNH_ENTRY, CODE_CALLSIGN, PAGE_SELECT, FILTER_SELECT, FILTER_SETUP, LABELS, CHAN_SELECT, RANGE_PLUS, RANGE_MINUS, CURSOR_CONTROL,
 	TRAILS_VECTORS, TARGET, DEFAULT, ALARM_ACK, ENG };
 const int MAIN = 15;
 
@@ -691,10 +691,10 @@ bool Has(const std::string& mine, const char* line) { return Written(mine).find(
 void TestDisplay(const std::string& folder, const GeoPoint& head)
 {
 	// Range from the menu, and by EuroScope's own zoom.
-	Cell(RANGE_UP);
+	Cell(RANGE_MINUS);
 	CHECK(std::fabs(Range() - 50.0) < 0.2 && Centred(head));
-	Cell(RANGE_DOWN);
-	Cell(RANGE_DOWN);
+	Cell(RANGE_PLUS);
+	Cell(RANGE_PLUS);
 	CHECK(std::fabs(Range() - 30.0) < 0.15 && Centred(head));
 	Cell(ENG);
 	Cell(0);

@@ -4,8 +4,8 @@
 IDR_MAPS RCDATA "ESExeter_Maps.txt"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,2,0,0
- PRODUCTVERSION 0,2,0,0
+ FILEVERSION 0,2,1,0
+ PRODUCTVERSION 0,2,1,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -18,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "George Complin"
             VALUE "FileDescription", "Exeter radar display for EuroScope"
-            VALUE "FileVersion", "0.2.0.0"
+            VALUE "FileVersion", "0.2.1.0"
             VALUE "InternalName", "ESExeter.dll"
             VALUE "LegalCopyright", "Copyright (C) 2026 George Complin"
             VALUE "OriginalFilename", "ESExeter.dll"
             VALUE "ProductName", "ESExeter"
-            VALUE "ProductVersion", "0.2.0.0"
+            VALUE "ProductVersion", "0.2.1.0"
         END
     END
     BLOCK "VarFileInfo"

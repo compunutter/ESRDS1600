@@ -156,7 +156,8 @@ std::vector<Cell> Console::Cells() const
 			GoTo("PAGE\nSELECT", Page::Top),
 			GoTo("FILTER\nSELECT", Page::Filters), GoTo("FILTER\nSETUP", Page::Levels), GoTo("LABELS", Page::Labels),
 			GoTo("CHAN\nSELECT", Page::Channels),
-			{ "RANGE\n+", Action::StepRange, 1.0 }, { "RANGE\n-", Action::StepRange, -1.0 }, GoTo("CURSOR\nCONTROL", Page::Cursor),
+			// Plus zooms in, so it is the one that makes the range smaller.
+			{ "RANGE\n+", Action::StepRange, -1.0 }, { "RANGE\n-", Action::StepRange, 1.0 }, GoTo("CURSOR\nCONTROL", Page::Cursor),
 			GoTo("TRAILS\nVECTORS", Page::Trails),
 			m_Selected.empty() ? Cell() : GoTo("TARGET", Page::Target), GoTo("DEFAULT", Page::Default),
 			{ "ALARM\nACK", Action::Acknowledge }, GoTo("ENG", Page::Engineering) };

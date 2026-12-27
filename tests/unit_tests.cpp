@@ -773,18 +773,19 @@ static void TestConsole()
 			CHECK(console.settings.range == range && asked.size() == 1 && asked[0].kind == Request::Kind::Range);
 		}
 	};
-	steps("RANGE\n+", { 30, 40, 50 });
-	steps("RANGE\n-", { 40, 30 });
+	// Plus zooms in and minus zooms out.
+	steps("RANGE\n-", { 30, 40, 50 });
+	steps("RANGE\n+", { 40, 30 });
 	console.settings.range = 37.3;
-	steps("RANGE\n+", { 40 });
+	steps("RANGE\n-", { 40 });
 	console.settings.range = 37.3;
-	steps("RANGE\n-", { 30, 20, 15, 10, 5 });
-	console.Press(CellNamed(console, "RANGE\n-"));
+	steps("RANGE\n+", { 30, 20, 15, 10, 5 });
+	console.Press(CellNamed(console, "RANGE\n+"));
 	CHECK(console.settings.range == 5.0 && console.TakeRequests().empty());
 	console.settings.range = 200.0;
-	console.Press(CellNamed(console, "RANGE\n+"));
+	console.Press(CellNamed(console, "RANGE\n-"));
 	CHECK(console.settings.range == 200.0 && console.TakeRequests().empty());
-	steps("RANGE\n-", { 120, 100 });
+	steps("RANGE\n+", { 120, 100 });
 
 	console.Press(CellNamed(console, "ENG"));
 	console.Press(CellNamed(console, "RANGE"));
