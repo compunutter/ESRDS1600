@@ -6,6 +6,7 @@
 #include "MapEditor.hpp"
 #include "MapSet.hpp"
 #include "Traffic.hpp"
+#include "Updates.hpp"
 
 #include <windows.h>
 
@@ -33,6 +34,7 @@ public:
 	virtual void OnRadarTargetPositionUpdate(EuroScopePlugIn::CRadarTarget RadarTarget);
 	virtual void OnAirportRunwayActivityChanged(void);
 	virtual bool OnCompileCommand(const char* sCommandLine);
+	virtual void OnTimer(int Counter);
 
 	// Those that there is a map file for, inside the plugin or beside it, by their codes.
 	std::vector<ESRDS1600::AirportName> Airports() const;
@@ -57,7 +59,7 @@ public:
 	void EditMaps(CExeterScreen& screen);
 
 	// In the message window of EuroScope.
-	void Tell(const std::string& message);
+	void Tell(const std::string& message, const char* about = "Maps");
 
 private:
 	// The map file and the changes of the user to it.
@@ -108,6 +110,8 @@ private:
 	void LookUpRunways();
 	void LoadMaps(bool tell);
 	void ChooseSector(const std::string& given);
+	bool RunUpdate(const std::string& given);
+	void TellUpdate();
 
 	std::vector<CExeterScreen*> m_Screens;
 	std::map<std::string, Airport> m_Airports;		// those that there has been a display for
@@ -121,4 +125,7 @@ private:
 	ULONGLONG m_RunwaysTime = 0;	// when they were looked up; 0 is not yet
 	ESRDS1600::DirectionFinder m_DirectionFinder;
 	UINT_PTR m_Timer = 0;
+	ESRDS1600::UpdateCheck m_Update;
+	bool m_Started = false;			// EuroScope has, so its settings are there
+	bool m_UpdateAsked = false;		// the user wants to know, whatever the answer is
 };

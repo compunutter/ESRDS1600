@@ -13,6 +13,7 @@
 #include "../ESRDS1600/Paths.hpp"
 #include "../ESRDS1600/Sector.hpp"
 #include "../ESRDS1600/SettingsWindow.hpp"
+#include "../ESRDS1600/Updates.hpp"
 #include "../ESRDS1600/View.hpp"
 #include "../ESRDS1600/WebSocket.hpp"
 #include "../ESRDS1600/Instruments.hpp"
@@ -1621,6 +1622,20 @@ static void TestPicking()
 	CHECK(TargetAt(traffic, settings, view, { 100, 100 }, 12.0).empty());
 }
 
+static void TestUpdates()
+{
+	CHECK(UpdateCheck::VersionIn("https://github.com/compunutter/ESRDS1600/releases/tag/v1.10.2") == "1.10.2");
+	for (const char* wrong : { "", "https://github.com/login", "https://github.com/x/releases", "/releases/tag/v", "/releases/tag/v0.5", "/releases/tag/v0.5.0-beta",
+		"/releases/tag/v0.5.0.1", "/releases/tag/v0.5.0/x", "/releases/tag/v0.-5.0", "/releases/tag/v 0.5.0", "/releases/tag/v0.5.00000" })
+		CHECK(UpdateCheck::VersionIn(wrong).empty());
+	CHECK(UpdateCheck::IsNewer("0.10.0", "0.9.9") && UpdateCheck::IsNewer("1.0.0", "0.9.9") && UpdateCheck::IsNewer("0.5.1", "0.5.0"));
+	CHECK(!UpdateCheck::IsNewer("0.5.0", "0.5.0") && !UpdateCheck::IsNewer("0.4.9", "0.5.0") && !UpdateCheck::IsNewer("", "0.5.0") && !UpdateCheck::IsNewer("0.5.0", ""));
+	CHECK(!UpdateCheck::IsNewer(VERSION, VERSION) && UpdateCheck::IsNewer(VERSION, "0.4.1"));
+	UpdateCheck check;
+	std::string version = "as it was";
+	CHECK(!check.Finished(version) && version == "as it was");
+}
+
 static void TestAirportNames()
 {
 	CHECK(IsAirportCode("EGDY") && !IsAirportCode("egdy") && !IsAirportCode("EGD") && !IsAirportCode("EGDYY") && !IsAirportCode("EG1Y") && !IsAirportCode(""));
@@ -1848,6 +1863,7 @@ int main(int count, char** arguments)
 	TestWebSocket();
 	TestAlerts();
 	TestPicking();
+	TestUpdates();
 	TestAirportNames();
 	TestSite();
 	TestTransition();

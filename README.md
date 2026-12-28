@@ -113,6 +113,14 @@ EuroScope's own display settings, such as the list of fixes, airways and free te
 
 The maps come from the sector file that the open profile names, so they follow the AIRAC cycle. When that file has been replaced by a newer one, the newest is used. When the profile names none, or one that has been moved, the newest one of the UK controller pack is used. The chat area then says so. `.rds sector` chooses another file, and `41 Caution - No Sector File` in the message box means that none was found.
 
+To update, close EuroScope and replace the DLL. Leave the `ESRDS1600_...txt` files next to it.
+
+### New versions
+
+When EuroScope starts, the plugin asks GitHub in the background which version is the latest, and says so in the `ESRDS1600` chat tab if there is a newer one. It downloads and replaces nothing by itself, and sends nothing about you or your EuroScope. If GitHub does not answer, it says nothing. GitHub only answers while this repository is public.
+
+`.rds update` looks at once, and opens the page of the new version in your browser if there is one. `.rds update off` stops the look at the start, and `.rds update on` brings it back. That is kept with the plug-in settings of the profile.
+
 ### Coming from ESExeter
 
 EuroScope knows a plugin by its name, so it takes this one for another plugin. Everything can be kept:
@@ -178,6 +186,8 @@ The line above the menu says what the mouse buttons do at the moment.
 | `.rds edit` | Open the map editor, as **MAPS > EDIT MAPS** does |
 | `.rds reload` | Read the maps and the sector file again, and say which file that is |
 | `.rds sector` | Choose the sector file for the maps. It is kept with the profile. `.rds sector auto` goes back to the one of the profile |
+| `.rds update` | Look for a [new version](#new-versions), and open its page in your browser if there is one |
+| `.rds update off`, `.rds update on` | Whether to look when EuroScope starts |
 
 ### Panel as a box
 
@@ -366,8 +376,8 @@ Open `ESRDS1600.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`
 
 | Program | Checks |
 |---|---|
-| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps, and that the sector file has every name that the maps of each airport use |
-| `adapter\run.exe <ESRDS1600.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, unloading. With `display`, `more`, `maps` or `airports` behind it, it runs only that part. All four can run at the same time with a folder for each, and take about half a minute then |
+| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps, version numbers, and that the sector file has every name that the maps of each airport use |
+| `adapter\run.exe <ESRDS1600.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, the look for a new version without going online, unloading. With `display`, `more`, `maps`, `airports` or `updates` behind it, it runs only that part. All five can run at the same time with a folder for each, and take about half a minute then |
 | `direction_finder.exe <port> <seconds>` | The direction finder, against `node tests\fake_trackaudio.js <port>` |
 | `render.exe <sector file> <map file> <picture.bmp>` | Draws the display with example traffic |
 
@@ -383,3 +393,4 @@ Open `ESRDS1600.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`
 | `View`, `Geo` | From places to pixels |
 | `CrossCursor` | The cursor of the real display |
 | `DirectionFinder`, `WebSocket` | Who is transmitting |
+| `Updates` | Which version is the latest |

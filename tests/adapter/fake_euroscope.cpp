@@ -4,12 +4,14 @@
 //   run <ESRDS1600.dll> <sector file> <folder for pictures> [display|maps]
 #include <windows.h>
 #include <commctrl.h>
+#include <winhttp.h>
 
 #include "EuroScopePlugIn.h"		// a copy that exports instead of imports, made by build.ps1
 
 #include "../../ESRDS1600/Geo.hpp"
 #include "../../ESRDS1600/Layout.hpp"
 #include "../../ESRDS1600/SettingsWindow.hpp"
+#include "../../ESRDS1600/Updates.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -55,6 +57,7 @@ struct World
 	std::map<std::string, std::string> asr;
 	std::map<std::string, std::string> settings;
 	std::vector<std::string> messages;
+	std::string version, about;		// that the plugin gives, and what its last message is about
 	std::vector<Object> objects;
 	std::vector<std::string> log;
 	std::string asel;
@@ -155,10 +158,11 @@ CFlightPlan CRadarTarget::GetCorrelatedFlightPlan(void) const { return Of(Handle
 
 const char* CController::GetPositionId(void) const { return "TEN"; }
 
-CPlugIn::CPlugIn(int CompatibilityCode, const char* sPlugInName, const char*, const char*, const char*) : m_pPluginData(NULL)
+CPlugIn::CPlugIn(int CompatibilityCode, const char* sPlugInName, const char* sVersionNumber, const char*, const char*) : m_pPluginData(NULL)
 {
 	CHECK(CompatibilityCode == COMPATIBILITY_CODE);
 	CHECK(std::string(sPlugInName) == "ESRDS1600");
+	g_World.version = sVersionNumber;
 }
 CPlugIn::~CPlugIn(void) {}
 void CPlugIn::RegisterDisplayType(const char* sDisplayName, bool NeedRadarContent, bool GeoReferenced, bool CanBeSaved, bool CanBeCreated)
@@ -171,7 +175,7 @@ const char* CPlugIn::GetDataFromSettings(const char* sVariableName)
 	return found == g_World.settings.end() ? NULL : found->second.c_str();
 }
 void CPlugIn::SaveDataToSettings(const char* sVariableName, const char*, const char* sValue) { g_World.settings[sVariableName] = sValue; }
-void CPlugIn::DisplayUserMessage(const char*, const char*, const char* sMessage, bool, bool, bool, bool, bool) { g_World.messages.push_back(sMessage); }
+void CPlugIn::DisplayUserMessage(const char*, const char* sFrom, const char* sMessage, bool, bool, bool, bool, bool) { g_World.messages.push_back(sMessage); g_World.about = sFrom; }
 int CPlugIn::GetConnectionType(void) const { return g_World.connected ? CONNECTION_TYPE_DIRECT : CONNECTION_TYPE_NO; }
 CController CPlugIn::ControllerMyself(void) const { return CController(); }
 CRadarTarget CPlugIn::RadarTargetSelect(const char* sCallsign) const { return WithHandle<CRadarTarget>(HandleOf(sCallsign)); }
@@ -1742,11 +1746,143 @@ void TestSector(const std::string& profile, const std::string& sector)
 	Draw();
 }
 
+// What GitHub answers, so that the tests need no internet and open no browser.
+std::wstring g_Location;		// empty is a page that is not a redirection
+bool g_Online = true;
+std::string g_Requested, g_Opened;
+
+HINTERNET WINAPI OpenRequest(HINTERNET connection, LPCWSTR verb, LPCWSTR path, LPCWSTR version, LPCWSTR referrer, LPCWSTR* types, DWORD flags)
+{
+	for (const std::wstring part : { std::wstring(verb), std::wstring(L" "), std::wstring(path) })
+		for (const wchar_t character : part)
+			g_Requested += static_cast<char>(character);
+	g_Requested += (flags & WINHTTP_FLAG_SECURE) != 0 ? " secure;" : ";";
+	return WinHttpOpenRequest(connection, verb, path, version, referrer, types, flags);
+}
+BOOL WINAPI SendTheRequest(HINTERNET, LPCWSTR, DWORD, LPVOID, DWORD, DWORD, DWORD_PTR) { return g_Online; }
+BOOL WINAPI ReceiveTheResponse(HINTERNET, LPVOID) { return TRUE; }
+BOOL WINAPI QueryTheHeaders(HINTERNET, DWORD, LPCWSTR, LPVOID buffer, LPDWORD size, LPDWORD)
+{
+	if (g_Location.empty() || *size < (g_Location.size() + 1) * sizeof(wchar_t))
+		return FALSE;
+	std::memcpy(buffer, g_Location.c_str(), (g_Location.size() + 1) * sizeof(wchar_t));
+	return TRUE;
+}
+HINSTANCE WINAPI OpenPage(HWND, LPCSTR, LPCSTR page, LPCSTR, LPCSTR, INT)
+{
+	g_Opened += page;
+	return reinterpret_cast<HINSTANCE>(33);
+}
+
+const std::wstring TAG = L"https://github.com/compunutter/ESRDS1600/releases/tag/v";
+const char* const REQUEST = "HEAD /compunutter/ESRDS1600/releases/latest secure;";
+
+// Three seconds of EuroScope, with time for the answer.
+void RunTimer()
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		g_World.plugin->OnTimer(i);
+		Wait(150);
+	}
+}
+
+// Starts that say nothing: with the look turned off, with the latest version, and without an answer.
+void TestQuietStarts(HMODULE module)
+{
+	CHECK(Replace(module, "WinHttpOpenRequest", reinterpret_cast<void*>(&OpenRequest)) && Replace(module, "WinHttpSendRequest", reinterpret_cast<void*>(&SendTheRequest)));
+	CHECK(Replace(module, "WinHttpReceiveResponse", reinterpret_cast<void*>(&ReceiveTheResponse)) && Replace(module, "WinHttpQueryHeaders", reinterpret_cast<void*>(&QueryTheHeaders)));
+	CHECK(Replace(module, "ShellExecuteA", reinterpret_cast<void*>(&OpenPage)));
+	const std::string have = ESRDS1600::VERSION;
+	struct Start { const char* setting; std::wstring location; const char* requested; };
+	for (const Start& start : { Start{ "off", TAG + L"99.0.0", "" }, Start{ "", TAG + std::wstring(have.begin(), have.end()), REQUEST }, Start{ "", L"", REQUEST } })
+	{
+		g_World.settings["Updates"] = start.setting;
+		g_Location = start.location;
+		g_Requested.clear();
+		reinterpret_cast<void (*)(EuroScopePlugIn::CPlugIn**)>(GetProcAddress(module, "EuroScopePlugInInit"))(&g_World.plugin);
+		RunTimer();
+		CHECK(g_Requested == start.requested && g_World.messages.empty() && g_Opened.empty());
+		reinterpret_cast<void (*)()>(GetProcAddress(module, "EuroScopePlugInExit"))();
+	}
+	g_World.settings.clear();
+}
+
+// The look for a new version when there is one, and when it is asked for.
+void TestUpdates(HMODULE module)
+{
+	using ESRDS1600::RELEASES;
+	const std::string have = g_World.version;
+	CHECK(have == ESRDS1600::VERSION);
+	// The file has to say the same, or everyone is told of a new version that they have.
+	char path[MAX_PATH] = "";
+	GetModuleFileNameA(module, path, MAX_PATH);
+	std::vector<char> data(GetFileVersionInfoSizeA(path, NULL));
+	VS_FIXEDFILEINFO* file = NULL;
+	UINT size = 0;
+	CHECK(!data.empty() && GetFileVersionInfoA(path, 0, static_cast<DWORD>(data.size()), data.data()) && VerQueryValueA(data.data(), "\\", reinterpret_cast<void**>(&file), &size));
+	if (file != NULL)
+		CHECK(have == std::to_string(HIWORD(file->dwFileVersionMS)) + "." + std::to_string(LOWORD(file->dwFileVersionMS)) + "." + std::to_string(HIWORD(file->dwFileVersionLS)));
+
+	// Everything that is said from now on, after a moment for the answer.
+	const auto said = [](const char* command)
+	{
+		g_World.messages.clear();
+		g_World.about.clear();
+		g_Requested.clear();
+		g_Opened.clear();
+		if (command != nullptr)
+			CHECK(g_World.plugin->OnCompileCommand(command));
+		RunTimer();
+		std::string all;
+		for (const std::string& message : g_World.messages)
+			all += message + "|";
+		return all;
+	};
+	const std::map<std::string, std::string> settings = g_World.settings;
+
+	// EuroScope has started, and there is a newer one. That is said once, and the browser stays closed.
+	g_Location = TAG + L"99.0.0";
+	CHECK(said(nullptr) == "ESRDS1600 99.0.0 is available. You have " + have + ". Type .rds update to open its page: " + RELEASES + "|");
+	CHECK(g_Requested == REQUEST && g_Opened.empty() && g_World.about == "Updates");
+	CHECK(said(nullptr).empty() && g_Requested.empty());
+
+	// Asked for, there is always an answer. Twice at once is one request.
+	CHECK(said(".rds update") == "ESRDS1600 99.0.0 is available. You have " + have + ". Its page opens in your browser: " + RELEASES + "|");
+	CHECK(g_Requested == REQUEST && g_Opened == RELEASES);
+	CHECK(g_World.plugin->OnCompileCommand(".rds update") && !said(".RDS UPDATE ").empty() && g_World.messages.size() == 1 && g_Opened == RELEASES);
+	for (const std::wstring& version : { std::wstring(have.begin(), have.end()), std::wstring(L"0.0.1") })
+	{
+		g_Location = TAG + version;
+		CHECK(said(".rds update") == "ESRDS1600 " + have + " is the latest version.|" && g_Opened.empty());
+	}
+	// No page, as while the repository is private, another page, and no internet.
+	const std::string silent = "GitHub did not say which version is the latest. You have " + have + "|";
+	g_Location.clear();
+	CHECK(said(".rds update") == silent && g_Opened.empty());
+	g_Location = L"https://github.com/login";
+	CHECK(said(".rds update") == silent && g_Opened.empty());
+	g_Location = TAG + L"99.0.0";
+	g_Online = false;
+	CHECK(said(".rds update") == silent && g_Opened.empty());
+	g_Online = true;
+
+	CHECK(g_World.settings == settings);
+	CHECK(said(".rds update off") == "ESRDS1600 no longer looks for a new version. To do it by hand, type .rds update|" && g_World.settings["Updates"] == "off" && g_Requested.empty());
+	CHECK(said(".rds update ON") == "ESRDS1600 looks for a new version when EuroScope starts.|" && g_World.settings["Updates"].empty() && g_Requested.empty());
+	// The display gets every command first, and leaves these to the plugin.
+	for (const char* command : { ".rds update", ".rds update on", ".rds update off" })
+		CHECK(!g_Screen->OnCompileCommand(command));
+	CHECK(!g_World.plugin->OnCompileCommand(".rds updates") && !g_World.plugin->OnCompileCommand(".rds update now"));
+	g_World.settings = settings;
+	g_World.messages.clear();
+}
+
 // The parts can be run at the same time, each with a folder of its own.
 extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 {
 	if (count < 4)
-		return std::puts("run <ESRDS1600.dll> <sector file> <folder for pictures> [display|more|maps|airports]"), 2;
+		return std::puts("run <ESRDS1600.dll> <sector file> <folder for pictures> [display|more|maps|airports|updates]"), 2;
 	const std::string folder = arguments[3], part = count > 4 ? arguments[4] : "";
 
 	// A profile that names the sector file, for the plugin to find.
@@ -1790,6 +1926,8 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	typedef void (*Init)(EuroScopePlugIn::CPlugIn**);
 	const Init init = reinterpret_cast<Init>(GetProcAddress(module, "EuroScopePlugInInit"));
 	CHECK(init != NULL && GetProcAddress(module, "EuroScopePlugInExit") != NULL);
+	if (part.empty() || part == "updates")
+		TestQuietStarts(module);
 	init(&g_World.plugin);
 	CHECK(g_World.plugin != nullptr);
 	CHECK(Has(newFile, "moved") && GetFileAttributesA(oldFile.c_str()) == INVALID_FILE_ATTRIBUTES);
@@ -1849,6 +1987,8 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 
 	// Nothing was said while the profile named a sector file that is there.
 	CHECK(g_World.messages.empty());
+	if (part.empty() || part == "updates")
+		TestUpdates(module);
 	if (part.empty() || part == "display")
 		TestSector(profile, arguments[2]);
 	// The map editor goes with the display that it is for, also with a name that is not finished.

@@ -118,6 +118,7 @@
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="SettingsWindow.cpp" />
     <ClCompile Include="TrafficSource.cpp" />
+    <ClCompile Include="Updates.cpp" />
     <ClCompile Include="WebSocket.cpp" />
     <ClCompile Include="Instruments.cpp" />
   </ItemGroup>
@@ -146,6 +147,7 @@
     <ClInclude Include="TextLines.hpp" />
     <ClInclude Include="Traffic.hpp" />
     <ClInclude Include="TrafficSource.hpp" />
+    <ClInclude Include="Updates.hpp" />
     <ClInclude Include="View.hpp" />
     <ClInclude Include="WebSocket.hpp" />
     <ClInclude Include="Instruments.hpp" />

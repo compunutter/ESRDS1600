@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include <commdlg.h>
+#include <shellapi.h>
 
 using namespace ESRDS1600;
 
@@ -23,6 +24,8 @@ const char* const DISPLAY_NAME = "RDS1600 Radar";		// for the other airports
 const char* const BLANK_RESOURCE = "BLANK";		// the map file for an airport that has none
 const char* const SECTOR_SETTING = "SectorFile";
 const char* const SECTOR_COMMAND = ".rds sector";
+const char* const UPDATE_SETTING = "Updates";
+const char* const UPDATE_COMMAND = ".rds update";
 const UINT TICK_MS = 200;
 const ULONGLONG SOONEST_MS = 250;		// between two looks at all of the traffic
 const ULONGLONG LATEST_MS = 1000;
@@ -83,6 +86,16 @@ std::string MapDefinitions(const std::string& airport)
 	return text.empty() ? FillIn(InsidePlugin(BLANK_RESOURCE), airport) : text;
 }
 
+// Whether the line is this command, and what comes behind it.
+bool IsCommand(const std::string& line, const char* command, std::string& given)
+{
+	const std::size_t length = std::strlen(command);
+	if (_strnicmp(line.c_str(), command, length) != 0 || (line.size() != length && line[length] != ' '))
+		return false;
+	given = Trim(line.substr(length));
+	return true;
+}
+
 // Empty when the user changes their mind.
 std::string AskForSector()
 {
@@ -104,7 +117,7 @@ CESRDS1600Plugin::CESRDS1600Plugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		"ESRDS1600",
-		"0.4.1",
+		VERSION,
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_Editor({ [this](const std::vector<MapPlan>& plans) { ChangeMaps(plans); }, [this](int number) { if (m_Edited != NULL) m_Edited->ShowMap(number); } })
@@ -299,9 +312,9 @@ void CESRDS1600Plugin::LoadMaps(bool tell)
 	});
 }
 
-void CESRDS1600Plugin::Tell(const std::string& message)
+void CESRDS1600Plugin::Tell(const std::string& message, const char* about)
 {
-	DisplayUserMessage("ESRDS1600", "Maps", message.c_str(), true, true, false, false, false);
+	DisplayUserMessage("ESRDS1600", about, message.c_str(), true, true, false, false, false);
 }
 
 // Nothing given opens a dialog, and "auto" goes back to the sector file of the profile. The
@@ -427,14 +440,66 @@ Status CESRDS1600Plugin::CurrentStatus(const std::string& airport) const
 bool CESRDS1600Plugin::OnCompileCommand(const char* sCommandLine)
 {
 	const std::string command = sCommandLine == NULL ? "" : Trim(sCommandLine);
-	const std::size_t length = std::strlen(SECTOR_COMMAND);
+	std::string given;
 	if (_stricmp(command.c_str(), ".rds reload") == 0)
 		LoadMaps(true);
-	else if (_strnicmp(command.c_str(), SECTOR_COMMAND, length) == 0 && (command.size() == length || command[length] == ' '))
-		ChooseSector(Trim(command.substr(length)));
+	else if (IsCommand(command, SECTOR_COMMAND, given))
+		ChooseSector(given);
+	else if (IsCommand(command, UPDATE_COMMAND, given))
+		return RunUpdate(given);
 	else
 		return false;
 	return true;
+}
+
+// EuroScope's own, once a second. It begins when EuroScope has started.
+void CESRDS1600Plugin::OnTimer(int)
+{
+	if (!m_Started)
+	{
+		m_Started = true;
+		const char* const setting = GetDataFromSettings(UPDATE_SETTING);
+		if (setting == NULL || std::strcmp(setting, "off") != 0)
+			m_Update.Start();
+	}
+	TellUpdate();
+}
+
+// Nothing given looks for a new version now. "on" and "off" are for the look at the start, and are
+// kept with the plug-in settings of the profile.
+bool CESRDS1600Plugin::RunUpdate(const std::string& given)
+{
+	const bool on = _stricmp(given.c_str(), "on") == 0;
+	if (given.empty())
+	{
+		m_UpdateAsked = true;
+		m_Update.Start();
+		return true;
+	}
+	if (!on && _stricmp(given.c_str(), "off") != 0)
+		return false;
+	SaveDataToSettings(UPDATE_SETTING, "Look for a new version of the RDS1600 display", on ? "" : "off");
+	Tell(on ? "ESRDS1600 looks for a new version when EuroScope starts." : "ESRDS1600 no longer looks for a new version. To do it by hand, type .rds update", "Updates");
+	return true;
+}
+
+// Only a newer version is worth a word, unless the user has asked.
+void CESRDS1600Plugin::TellUpdate()
+{
+	std::string version;
+	if (!m_Update.Finished(version))
+		return;
+	const bool asked = m_UpdateAsked;
+	m_UpdateAsked = false;
+	if (UpdateCheck::IsNewer(version, VERSION))
+	{
+		Tell("ESRDS1600 " + version + " is available. You have " + VERSION
+			+ (asked ? ". Its page opens in your browser: " : ". Type .rds update to open its page: ") + RELEASES, "Updates");
+		if (asked)
+			ShellExecuteA(NULL, "open", RELEASES, NULL, NULL, SW_SHOWNORMAL);
+	}
+	else if (asked)
+		Tell(version.empty() ? std::string("GitHub did not say which version is the latest. You have ") + VERSION : std::string("ESRDS1600 ") + VERSION + " is the latest version.", "Updates");
 }
 
 void CALLBACK CESRDS1600Plugin::Tick(HWND, UINT, UINT_PTR, DWORD)
