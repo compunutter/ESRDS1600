@@ -26,6 +26,7 @@ const char* const SECTOR_SETTING = "SectorFile";
 const char* const SECTOR_COMMAND = ".rds sector";
 const char* const UPDATE_SETTING = "Updates";
 const char* const UPDATE_COMMAND = ".rds update";
+enum : int { QFE_ENTER = 1, QFE_RESET, QFE_ENTERED };		// functions of the menu for the QFE
 const UINT TICK_MS = 200;
 const ULONGLONG SOONEST_MS = 250;		// between two looks at all of the traffic
 const ULONGLONG LATEST_MS = 1000;
@@ -198,14 +199,23 @@ CESRDS1600Plugin::Definitions CESRDS1600Plugin::ReadDefinitions(const std::strin
 	if (!ReadWholeFile(path, changes))
 		definitions.stamp = 0;
 	definitions.plans = ReadPlans(definitions.text + "\n" + changes);
+	definitions.originalQfe = ReadQfe(definitions.text);
+	definitions.qfe = ReadQfe(changes);
 	return definitions;
+}
+
+std::shared_ptr<const MapSet> CESRDS1600Plugin::BuildMaps(const Definitions& definitions, const SectorData* sector)
+{
+	// The last line of the kind counts.
+	const std::string qfe = definitions.qfe < 0 ? "" : "\nQFE:" + std::to_string(definitions.qfe) + "\n";
+	return BuildMapSet(definitions.text + qfe, definitions.plans, sector);
 }
 
 CESRDS1600Plugin::Made CESRDS1600Plugin::Make(const std::string& airport, const SectorData* sector)
 {
 	Made made;
 	made.definitions = ReadDefinitions(airport);
-	made.maps = BuildMapSet(made.definitions.text, made.definitions.plans, sector);
+	made.maps = BuildMaps(made.definitions, sector);
 	return made;
 }
 
@@ -263,22 +273,85 @@ void CESRDS1600Plugin::EditMaps(CExeterScreen& screen)
 // For the map editor, which shows what comes of it at once.
 void CESRDS1600Plugin::ChangeMaps(const std::vector<MapPlan>& plans)
 {
-	const std::string file = ChangesFileOf(m_EditedAirport), path = BesidePlugin(file);
-	Made& made = Use(m_EditedAirport).made;
+	const std::string message = SaveChanges(m_EditedAirport, plans, Use(m_EditedAirport).made.definitions.qfe);
+	if (!message.empty())
+		m_Editor.Tell(message);
+}
+
+std::string CESRDS1600Plugin::SaveChanges(const std::string& airport, const std::vector<MapPlan>& plans, int qfe)
+{
+	const std::string file = ChangesFileOf(airport), path = BesidePlugin(file);
+	Made& made = Use(airport).made;
 	if (FileStamp(path) != made.definitions.stamp)
 	{
 		LoadMaps(false);
-		return m_Editor.Tell(file + " was changed by something else and is being read again. Please make this change once more.");
+		return file + " was changed by something else and is being read again. Please make this change once more.";
 	}
-	const bool saved = WriteWholeFile(path, WritePlans(plans, made.definitions.originals));
+	const bool saved = WriteWholeFile(path, WriteChanges(plans, made.definitions.originals, qfe));
 	made.definitions.plans = plans;
+	made.definitions.qfe = qfe;
 	made.definitions.stamp = FileStamp(path);
-	made.maps = BuildMapSet(made.definitions.text, plans, m_Sector.get());
-	ShowInEditor();
+	made.maps = BuildMaps(made.definitions, m_Sector.get());
+	if (airport == m_EditedAirport)
+		ShowInEditor();
+	for (CExeterScreen* screen : m_Screens)
+		if (screen->Airport() == airport)
+			screen->ShowMap(screen->MapNumber());
 	// What is being loaded now may have been read before this.
 	m_LoadAgain = m_LoadAgain || m_Loading.valid();
-	if (!saved)
-		m_Editor.Tell("Could not save " + path + ". What you change lasts until EuroScope is closed.");
+	return saved ? "" : "Could not save " + path + ". What you change lasts until EuroScope is closed.";
+}
+
+void CESRDS1600Plugin::OpenQfeMenu(const std::string& airport, POINT point)
+{
+	const Definitions& definitions = Use(airport).made.definitions;
+	const int qfe = definitions.qfe >= 0 ? definitions.qfe : definitions.originalQfe;
+	const auto describe = [](int less) { return less < 0 ? "not set" : less == 0 ? "QNH" : "QNH - " + std::to_string(less); };
+	const std::string title = "QFE: " + describe(qfe), reset = "Back to " + describe(definitions.originalQfe);
+	m_QfeStep = QfeStep::Menu;
+	m_QfeAirport = airport;
+	m_QfePoint = point;
+	OpenPopupList({ point.x, point.y, point.x + 160, point.y + 80 }, title.c_str(), 1);
+	AddPopupListElement("Enter hPa below QNH", "", QFE_ENTER, true);
+	AddPopupListElement(reset.c_str(), "", QFE_RESET, false, EuroScopePlugIn::POPUP_ELEMENT_NO_CHECKBOX, definitions.qfe < 0);
+}
+
+void CESRDS1600Plugin::OnFunctionCall(int FunctionId, const char* sItemString, POINT, RECT)
+{
+	if (FunctionId == QFE_ENTER && m_QfeStep == QfeStep::Menu)
+	{
+		const Definitions& definitions = Use(m_QfeAirport).made.definitions;
+		const int qfe = definitions.qfe >= 0 ? definitions.qfe : definitions.originalQfe;
+		m_QfeStep = QfeStep::Entry;
+		OpenPopupEdit({ m_QfePoint.x, m_QfePoint.y, m_QfePoint.x + 80, m_QfePoint.y + 20 }, QFE_ENTERED, qfe < 0 ? "" : std::to_string(qfe).c_str());
+	}
+	else if (FunctionId == QFE_RESET && m_QfeStep == QfeStep::Menu)
+		ChangeQfe(-1);
+	else if (FunctionId == QFE_ENTERED && m_QfeStep == QfeStep::Entry)
+	{
+		const std::string entered = sItemString == NULL ? "" : sItemString;
+		const int qfe = QfeOf(entered);
+		if (qfe >= 0)
+			return ChangeQfe(qfe);
+		m_QfeStep = QfeStep::None;
+		if (entered.find_first_not_of(" \t") != std::string::npos)
+			Tell("The QFE stays as it was: \"" + entered + "\" is not a whole number from 0 to " + std::to_string(LARGEST_QFE)
+				+ ". Enter how many hPa the QFE is below the QNH.", "QFE");
+	}
+}
+
+// Of the airport that the menu was opened for. What is as in the map file is not kept.
+void CESRDS1600Plugin::ChangeQfe(int qfe)
+{
+	m_QfeStep = QfeStep::None;
+	const Definitions& definitions = Use(m_QfeAirport).made.definitions;
+	if (qfe == definitions.originalQfe)
+		qfe = -1;
+	if (qfe == definitions.qfe)
+		return;
+	const std::string message = SaveChanges(m_QfeAirport, std::vector<MapPlan>(definitions.plans), qfe);
+	if (!message.empty())
+		Tell(message, "QFE");
 }
 
 // The sector file takes a moment, and the plugin is loaded while EuroScope is starting. The user

@@ -42,7 +42,8 @@ MapPlan Change(const MapSet& maps, std::size_t map, const MapPlan* original, con
 
 const MapPlan* FindPlan(const std::vector<MapPlan>& plans, int number);
 
-// For the file of the user: only what is not as in the original. Empty when all of it is.
-std::string WritePlans(const std::vector<MapPlan>& plans, const std::vector<MapPlan>& originals);
+// For the file of the user: only what is not as in the original. Empty when all of it is. The QFE is the
+// user's own, or -1.
+std::string WriteChanges(const std::vector<MapPlan>& plans, const std::vector<MapPlan>& originals, int qfe = -1);
 
 } // namespace ESRDS1600

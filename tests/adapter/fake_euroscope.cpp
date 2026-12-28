@@ -51,6 +51,13 @@ struct Runway
 	bool arrivals[2], departures[2];
 };
 
+struct Element			// of a menu
+{
+	std::string text;
+	int function;
+	bool disabled;
+};
+
 struct World
 {
 	std::vector<Aircraft> aircraft;
@@ -72,6 +79,11 @@ struct World
 	bool sectorSelected = false;
 	std::map<std::string, std::vector<bool>> displays;		// the types, each with its four flags
 	EuroScopePlugIn::CPlugIn* plugin = nullptr;
+	// The menu that is open, and what the plugin asks the user to type.
+	std::string menu;
+	std::vector<Element> elements;
+	int entry = 0, entries = 0;	// the function that gets it, and how often it was asked
+	std::string entered;
 };
 
 World g_World;
@@ -190,6 +202,24 @@ CFlightPlan CPlugIn::FlightPlanSelect(const char* sCallsign) const
 {
 	void* const handle = HandleOf(sCallsign);
 	return handle != nullptr && Of(handle)->planned ? WithHandle<CFlightPlan>(handle) : CFlightPlan();
+}
+void CPlugIn::OpenPopupList(RECT Area, const char* sTitle, int ColumnNumber)
+{
+	CHECK(Area.right > Area.left && Area.bottom > Area.top && ColumnNumber == 1);
+	g_World.menu = sTitle;
+	g_World.elements.clear();
+}
+void CPlugIn::AddPopupListElement(const char* sString1, const char*, int FunctionId, bool, int, bool Disabled, bool)
+{
+	CHECK(!g_World.menu.empty());
+	g_World.elements.push_back({ sString1, FunctionId, Disabled });
+}
+void CPlugIn::OpenPopupEdit(RECT Area, int FunctionId, const char* sInitialValue)
+{
+	CHECK(Area.right > Area.left && Area.bottom > Area.top);
+	g_World.entry = FunctionId;
+	++g_World.entries;
+	g_World.entered = sInitialValue;
 }
 void CPlugIn::SetASELAircraft(const CRadarTarget RadarTarget) { g_World.asel = Of(HandleIn(RadarTarget))->callsign; }
 
@@ -944,6 +974,39 @@ void TestDisplay(const std::string& folder, const GeoPoint& head)
 
 }
 
+// The text on the map keeps its size when the chat of EuroScope is opened or closed on a large screen.
+void TestChat()
+{
+	const World before = g_World;
+	g_World.window = { 0, 0, 2560, 1400 };
+	std::vector<SIZE> labels;
+	std::vector<int> texts;
+	for (const int chat : { 1400, 1180, 1380, 1400 })
+	{
+		g_World.chat = chat;
+		Draw();
+		Wait(300);
+		Draw();
+		const Object* const label = Find(4, "EXS4PB");
+		CHECK(label != nullptr && Find(1, "panel") != nullptr && Find(1, "panel")->area.bottom <= chat);
+		if (label != nullptr)
+			labels.push_back({ label->area.right - label->area.left, label->area.bottom - label->area.top });
+		texts.push_back(Panel().text);
+	}
+	CHECK(labels.size() == 4 && texts[1] < texts[0] && texts[3] == texts[0]);
+	for (const SIZE& label : labels)
+		CHECK(label.cx == labels[0].cx && label.cy == labels[0].cy);
+	g_World.window = before.window;
+	g_World.chat = before.chat;
+	g_World.scale = before.scale;
+	g_World.middleLat = before.middleLat;
+	g_World.middleLon = before.middleLon;
+	Draw();
+	Wait(300);
+	Draw();
+	CHECK(Find(4, "EXS4PB")->area.bottom - Find(4, "EXS4PB")->area.top < labels[0].cy);
+}
+
 // The displays beside the radar, and all that comes after them.
 void TestMore(const std::string& folder, const GeoPoint& head)
 {
@@ -1658,6 +1721,100 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 	CHECK(TextOf(Editor()) == "Yeovilton Radar - Edit Maps" && TickOf("Minimum altitudes") == 0);
 	Push(CLOSE_BUTTON);
 
+	// A right click on the pressure display opens a menu for the QFE, which Yeovilton comes without.
+	CHECK(g_Screen->OnCompileCommand(".rds pressure"));
+	Draw();
+	const auto readings = [&] { return PixelsOf(Find(7, "pressure")->area); };
+	const auto openMenu = [&](const char* title)
+	{
+		g_World.menu.clear();
+		g_World.elements.clear();
+		Click(MiddleOf(Find(7, "pressure")->area));
+		CHECK(g_World.menu.empty());
+		Click(MiddleOf(Find(7, "pressure")->area), EuroScopePlugIn::BUTTON_RIGHT);
+		CHECK(g_World.menu == title && g_World.elements.size() == 2 && !g_World.elements[0].disabled);
+	};
+	// It is not known whether EuroScope tells the plugin or the display, or both.
+	int told = 1;
+	const auto tell = [&](int function, const std::string& text)
+	{
+		if ((told & 1) != 0)
+			g_World.plugin->OnFunctionCall(function, text.c_str(), {}, {});
+		if ((told & 2) != 0)
+			g_Screen->OnFunctionCall(function, text.c_str(), {}, {});
+		Wait(400);
+	};
+	const auto enter = [&](const char* initial, const char* text)
+	{
+		const int entries = g_World.entries;
+		tell(g_World.elements[0].function, g_World.elements[0].text);
+		CHECK(g_World.entries == entries + 1 && g_World.entered == initial);
+		tell(g_World.entry, text);
+	};
+	const std::vector<DWORD> none = readings();
+	for (told = 1; told <= 3; ++told)
+	{
+		openMenu("QFE: not set");
+		CHECK(g_World.elements[1].disabled);
+		enter("", "3");
+		CHECK(Has(mine, "\r\nQFE:3\r\n") && Has(mine, "MAP:1:YEOVILTON:") && readings() != none);
+		const std::vector<DWORD> three = readings();
+		openMenu("QFE: QNH - 3");
+		Save(folder + "\\airport_qfe.bmp");
+		enter("3", "0");
+		CHECK(Has(mine, "\r\nQFE:0\r\n") && !Has(mine, "QFE:3") && readings() != none && readings() != three);
+		// One that makes no sense changes nothing, and nor does an empty one or one that nobody asked for.
+		openMenu("QFE: QNH");
+		CHECK(g_World.messages.empty());
+		enter("0", "1010");
+		CHECK(g_World.messages.size() == 1 && g_World.about == "QFE" && g_World.messages[0].find("\"1010\" is not a whole number from 0 to 200") != std::string::npos);
+		g_World.messages.clear();
+		openMenu("QFE: QNH");
+		enter("0", " ");
+		tell(g_World.entry, "9");
+		tell(g_World.elements[0].function, "");
+		tell(g_World.elements[1].function, "");
+		CHECK(g_World.messages.empty() && Has(mine, "\r\nQFE:0\r\n"));
+		openMenu("QFE: QNH");
+		CHECK(!g_World.elements[1].disabled && g_World.elements[1].text == "Back to not set");
+		tell(g_World.elements[1].function, g_World.elements[1].text);
+		CHECK(!Has(mine, "QFE:") && Has(mine, "MAP:1:YEOVILTON:") && readings() == none);
+	}
+	told = 1;
+	// The map editor keeps it, and it does not need a map that was changed.
+	openMenu("QFE: not set");
+	enter("", "2");
+	CHECK(g_Screen->OnCompileCommand(".rds edit") && TickOf("Minimum altitudes") == 0);
+	Tick("Minimum altitudes");
+	Wait(100);
+	CHECK(TickOf("Minimum altitudes") == 2 && Has(mine, "\r\nQFE:2\r\n") && !Has(mine, "MAP:"));
+	Push(CLOSE_BUTTON);
+	// What was written by hand in the meantime is not lost.
+	std::ofstream(mine, std::ios::binary) << "QFE:5\r\nNOMAP:3\r\n";
+	openMenu("QFE: QNH - 2");
+	enter("2", "4");
+	CHECK(g_World.messages.size() == 1 && g_World.messages[0].find("was changed by something else") != std::string::npos && Has(mine, "QFE:5"));
+	g_World.messages.clear();
+	Wait(1500);
+	openMenu("QFE: QNH - 5");
+	enter("5", "4");
+	CHECK(Has(mine, "\r\nQFE:4\r\n") && Has(mine, "NOMAP:3") && g_World.messages.empty());
+	// Exeter has one of its own, in its own file.
+	g_Looks = exeter;
+	CHECK(goTo("EGTE"));
+	openMenu("QFE: QNH - 3");
+	CHECK(g_World.elements[1].disabled && g_World.elements[1].text == "Back to QNH - 3");
+	const std::vector<DWORD> usualQfe = readings();
+	enter("3", "4");
+	CHECK(Has(exeters, "\r\nQFE:4\r\n") && readings() != usualQfe);
+	openMenu("QFE: QNH - 4");
+	enter("4", "3");
+	CHECK(GetFileAttributesA(exeters.c_str()) == INVALID_FILE_ATTRIBUTES && readings() == usualQfe);
+	CHECK(g_Screen->OnCompileCommand(".rds pressure"));
+	g_Looks = box;
+	CHECK(goTo("EGDY"));
+	DeleteFileA(mine.c_str());
+
 	// Another display for Exeter at the same time, of the type that has always been for it. A view that
 	// was saved when there was no other airport says nothing of one.
 	const std::map<std::string, std::string> kept = g_World.asr;
@@ -1981,7 +2138,10 @@ extern "C" __declspec(dllexport) int Run(int count, char** arguments)
 	if (part.empty() || part == "display")
 		TestDisplay(folder, head);
 	if (part.empty() || part == "more")
+	{
+		TestChat();
 		TestMore(folder, head);
+	}
 	if (part.empty() || part == "maps")
 		TestEditor(module, folder, mine);
 

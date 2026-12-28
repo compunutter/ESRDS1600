@@ -180,33 +180,54 @@ LAYER:centreline
 TITLE:Yeovilton centrelines
 CENTRELINE:EGDY:10:centreline:5
 
-; The minimum altitudes, as on the photograph. The one in the sector file is of another year. A
-; further number on the left edge of the photograph cannot be read.
+; The minimum altitudes. Which lines there are is as on the photograph. Where they are was measured in a
+; more exact picture, which came with issue 2 on GitHub: the two agree to about 0.15 nm. The ends were
+; calculated from the circles, so that the lines meet. The minimum altitudes in the sector file are of
+; another year. A further number on the left edge of the photograph cannot be read.
 LAYER:smaa
 TITLE:Minimum altitudes
-CIRCLE:smaa:SOLID:1:8 nm north-east:51.0083,-2.6455:8:60.5:146
-CIRCLE:smaa:SOLID:1:6.4 nm south:51.0083,-2.6455:6.4:146:237
-CIRCLE:smaa:SOLID:1:8 nm west:51.0083,-2.6455:8:237:25.5
-CIRCLE:smaa:SOLID:1:6.4 nm north-east:51.0083,-2.6455:6.4:25.5:60.5
-PATH:smaa:SOLID:1:Step at 026:51.1045,-2.5724:51.1285,-2.5541
-PATH:smaa:SOLID:1:Step at 061:51.0607,-2.4979:51.0738,-2.4609
-PATH:smaa:SOLID:1:Step at 146:50.9199,-2.5509:50.8978,-2.5274
-PATH:smaa:SOLID:1:Step at 237:50.9502,-2.7874:50.9356,-2.8228
-CIRCLE:smaa:SOLID:1:15 nm west:51.0083,-2.6455:15:227:300
-PATH:smaa:SOLID:1:Edge at 300:51.1327,-2.9903:51.1822,-3.1287
-PATH:smaa:SOLID:1:Edge at 227:50.8376,-2.9348:50.6776,-3.2030
-CIRCLE:smaa:SOLID:1:Obstacle 2000:51.2375,-2.6254:3
-CIRCLE:smaa:SOLID:1:Obstacle 2300:51.2043,-2.4667:3:48:226
-CIRCLE:smaa:SOLID:1:Obstacle 2200:50.8490,-2.3203:3
-CIRCLE:smaa:SOLID:1:Between 2000 and 2300:51.2269,-2.5462:3.6:168:226
-CIRCLE:smaa:SOLID:1:North-west lobe:51.3074,-2.7259:3.14:170:20
-PATH:smaa:SOLID:1:Edge of the lobe:51.2549,-2.7118:51.2402,-2.7044
-PATH:smaa:SOLID:1:North-east edge:51.3448,-2.6519:51.2905,-2.5271:51.2511,-2.4337:51.2377,-2.4049
+CIRCLE:smaa:SOLID:1:8 nm north-east:51.0083,-2.6455:8:60:145.7
+CIRCLE:smaa:SOLID:1:6.5 nm south:51.0083,-2.6455:6.5:145.7:236.7
+CIRCLE:smaa:SOLID:1:8 nm west:51.0083,-2.6455:8:236.7:25.6
+CIRCLE:smaa:SOLID:1:6.5 nm north-east:51.0083,-2.6455:6.5:25.6:60
+PATH:smaa:SOLID:1:Step at 026:51.10574,-2.57113:51.12821,-2.55393
+PATH:smaa:SOLID:1:Step at 060:51.06224,-2.49659:51.07466,-2.46217
+PATH:smaa:SOLID:1:Step at 146:50.91899,-2.5489:50.89836,-2.52666
+PATH:smaa:SOLID:1:Step at 237:50.94888,-2.78887:50.93514,-2.8219
+CIRCLE:smaa:SOLID:1:15 nm west:51.0083,-2.6455:15:227.3:299.9
+CIRCLE:smaa:SOLID:1:Obstacle 2000:51.2367,-2.6271:3.03
+CIRCLE:smaa:SOLID:1:Obstacle 2300:51.2033,-2.4636:3.03:32.868:230.196
+CIRCLE:smaa:SOLID:1:Between 2000 and 2300:51.2184,-2.5527:3.03:160.079:231.263
+CIRCLE:smaa:SOLID:1:North-west lobe:51.3075,-2.7272:3.13:170.25:32.662
+PATH:smaa:SOLID:1:North-east edge:51.3513,-2.68223:51.2456,-2.41993
+PATH:smaa:SOLID:1:Edge of the lobe:51.25621,-2.71312:51.22807,-2.70636
+CIRCLE:smaa:SOLID:1:Obstacle 2200:50.8499,-2.3132:3.03
+PATH:smaa:SOLID:1:Edge at 300:51.13211,-2.99002:51.26468,-3.36417
+PATH:smaa:SOLID:1:Edge at 227:50.83882,-2.93572:50.54888,-3.40594
+; The photograph does not reach as far as these. They are from the picture alone.
+CIRCLE:smaa:SOLID:1:40 nm:51.0083,-2.6455:40
+CIRCLE:smaa:SOLID:1:31 nm north-west:51.0083,-2.6455:31.2:299.9:326.3
+PATH:smaa:SOLID:1:Step at 326:51.43895,-3.10722:51.48646,-3.15881
+CIRCLE:smaa:SOLID:1:35 nm north-west:51.0083,-2.6455:34.65:326.3:346.2
+PATH:smaa:SOLID:1:Edge at 331:51.5113,-3.09426:51.58881,-3.16443
+PATH:smaa:SOLID:1:Edge at 346:51.56755,-2.86657:51.65386,-2.90118
+PATH:smaa:SOLID:1:Edge at 293:51.21435,-3.40377:51.27158,-3.61886
+CIRCLE:smaa:SOLID:1:31 nm west:51.0083,-2.6455:31.2:272.5:293.7
+PATH:smaa:SOLID:1:Edge at 272:51.02803,-3.46949:51.03255,-3.70202
 MARK:LARGE:51.0721:-2.7366:1800:chart_text
 MARK:LARGE:51.2353:-2.6277:2000:chart_text
 MARK:LARGE:51.2003:-2.4706:2300:chart_text
 MARK:LARGE:50.9318:-2.3429:2100:chart_text
 MARK:LARGE:50.8480:-2.3159:2200:chart_text
+
+; These are in the picture, but not on the photograph, although it shows the place where they would be. The
+; approach areas in the picture are left out, as they are not on the photograph either.
+LAYER:smaamore
+TITLE:Minimum altitudes, further lines
+CIRCLE:smaa:SOLID:1:15 nm north-west:51.0083,-2.6455:15:299.9:350.314
+CIRCLE:smaa:SOLID:1:15 nm east:51.0083,-2.6455:15:41.07:116.07
+CIRCLE:smaa:SOLID:1:15 nm south:51.0083,-2.6455:15:137.872:227.3
+CIRCLE:smaa:SOLID:1:Between 2000 and 2300 inside:51.2184,-2.5527:3.03:351.682:160.079
 
 ; The white line round the area in the photograph. It is not known what it is called.
 LAYER:area
@@ -216,6 +237,6 @@ PATH:cta:SOLID:1:Edge of the area:51.1511,-3.0497:51.1998,-2.8462:51.1990,-2.235
 ; ---- maps --------------------------------------------------------------------------------
 ; The first is the photograph. The others are not from the real display.
 MAP:1:YEOVILTON:coast,airspace,danger,zones,area,smaa,centreline,fields
-MAP:2:YEOVILTON PLUS:coast,airspace,conditional,danger,dangeredges,zones,area,smaa,bases,centreline,fields,fixnames
+MAP:2:YEOVILTON PLUS:coast,airspace,conditional,danger,dangeredges,zones,area,smaa,smaamore,bases,centreline,fields,fixnames
 MAP:3:NO ALTITUDES:coast,airspace,danger,zones,area,centreline,fields
 MAP:4:ZONES ONLY:coast,zones,centreline,fields

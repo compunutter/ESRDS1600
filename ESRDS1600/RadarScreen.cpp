@@ -99,9 +99,13 @@ Layout CExeterScreen::CurrentLayout()
 	const RECT toolbar = GetToolbarArea(), chat = GetChatArea();
 	if (toolbar.bottom > area.top && toolbar.bottom < area.bottom / 2)
 		area.top = toolbar.bottom;
-	if (chat.top > (area.top + area.bottom) / 2 && chat.top < area.bottom)
-		area.bottom = chat.top;
-	return MakeLayout(area, m_Console.settings, m_Console.menuOpen);
+	LONG bottom = area.bottom;
+	if (chat.top > (area.top + area.bottom) / 2 && chat.top <= area.bottom)
+	{
+		bottom = chat.top;
+		area.bottom = std::max(area.bottom, chat.bottom);
+	}
+	return MakeLayoutAbove(bottom, area, m_Console.settings, m_Console.menuOpen);
 }
 
 View CExeterScreen::CurrentView()
@@ -329,7 +333,7 @@ void CExeterScreen::FollowPointer()
 			inside = PtInRect(&m_Layout.area, point) != 0;
 			// As large beside the labels as in the photograph.
 			if (m_Console.settings.cross)
-				m_Cursor.Show(window, m_Layout.area, std::clamp(HeightOf(m_Layout.map) / 46, 19, 47), m_Maps->ColorOf("cursor"));
+				m_Cursor.Show(window, m_Layout.area, std::clamp(m_Layout.textHeight / 46, 19, 47), m_Maps->ColorOf("cursor"));
 		}
 	}
 	if (!m_Console.settings.cross)
@@ -410,6 +414,12 @@ bool CExeterScreen::IsCovered(POINT point) const
 	return m_Window.Covers(m_Layout.screen, point) || IsInstrument(point, instrument);
 }
 
+// Of a menu that the plugin opened.
+void CExeterScreen::OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area)
+{
+	m_Plugin.OnFunctionCall(FunctionId, sItemString, Pt, Area);
+}
+
 void CExeterScreen::OnClickScreenObject(int, const char*, POINT Pt, RECT, int Button)
 {
 	const bool counted = m_DoubleTime != 0 && GetTickCount64() - m_DoubleTime < DOUBLE_MS;
@@ -442,7 +452,11 @@ void CExeterScreen::Press(POINT point, int button)
 	if (m_Window.Covers(m_Layout.screen, point))
 		ClickWindow(point, button);
 	else if (IsInstrument(point, instrument))
+	{
 		Raise(instrument);
+		if (instrument == Instrument::Pressure && button == EuroScopePlugIn::BUTTON_RIGHT)
+			m_Plugin.OpenQfeMenu(m_Airport, point);
+	}
 	else if (OnPanel(point))
 		ClickPanel(point, button);
 	else

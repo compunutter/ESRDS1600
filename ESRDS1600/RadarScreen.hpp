@@ -36,6 +36,7 @@ public:
 	virtual void OnButtonDownScreenObject(int ObjectType, const char* sObjectId, POINT Pt, RECT Area, int Button);
 	virtual void OnMoveScreenObject(int ObjectType, const char* sObjectId, POINT Pt, RECT Area, bool Released);
 	virtual bool OnCompileCommand(const char* sCommandLine);
+	virtual void OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area);
 
 	// Several times a second.
 	void OnTick();

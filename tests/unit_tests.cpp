@@ -162,6 +162,24 @@ static void TestLayout()
 	settings.panelText = 100;
 	const Layout low = MakeLayout({ 0, 0, 1000, 900 }, settings);
 	CHECK(WidthOf(low.area) == 1000 && HeightOf(low.area) == 625 && low.area.top == 137);
+
+	// The chat takes room from the panel, and makes its text smaller. The text on the map stays as it is.
+	for (const RECT& screen : { RECT{ 0, 28, 2559, 1400 }, RECT{ 0, 28, 3439, 1340 }, RECT{ 0, 28, 1199, 1800 } })
+		for (const PanelPlace panel : { PanelPlace::Left, PanelPlace::Right, PanelPlace::Box })
+			for (const bool monitor : { false, true })
+			{
+				settings.panel = panel;
+				settings.monitor = monitor;
+				const Layout closed = MakeLayout(screen, settings), same = MakeLayoutAbove(screen.bottom, screen, settings, false);
+				CHECK(closed.textHeight == HeightOf(closed.map) && EqualRect(&same.map, &closed.map) && same.textHeight == closed.textHeight);
+				for (LONG chat : { screen.bottom - 20, screen.bottom - 150, screen.bottom - 400 })
+				{
+					RECT above = screen;
+					above.bottom = chat;
+					const Layout open = MakeLayoutAbove(chat, screen, settings, false), usual = MakeLayout(above, settings);
+					CHECK(open.textHeight == closed.textHeight && open.text == usual.text && EqualRect(&open.map, &usual.map) && EqualRect(&open.panel, &usual.panel));
+				}
+			}
 }
 
 static void TestSettingsWindow()
@@ -452,8 +470,12 @@ static void TestMapEdit(const std::string& folder)
 	const std::vector<MapPlan> read = ReadPlans(std::string(DEFINITIONS) + "MAP:2:TWO:other\r\nWITH:FIX:EGTE:green:FIELD:BOLD\r\nWITHOUT:FIX:EXMOR\r\nMAP:3:MINE:\r\nNOMAP:1\r\nNOMAP:8\r\n");
 	CHECK(read.size() == 2 && read[0].number == 2 && read[0].name == "TWO" && read[0].with == Texts({ "FIX:EGTE:green:FIELD:BOLD" }) && read[0].without == Texts({ "FIX:EXMOR" }));
 	CHECK(read[1].number == 3 && read[1].layers.empty());
-	CHECK(WritePlans(originals, originals).empty());
-	CHECK(ReadPlans(DEFINITIONS + WritePlans(read, originals)) == read);
+	CHECK(WriteChanges(originals, originals).empty());
+	CHECK(ReadPlans(DEFINITIONS + WriteChanges(read, originals)) == read);
+	// The QFE of the user is in the same file, with maps or without them.
+	CHECK(ReadQfe(WriteChanges(originals, originals, 0)) == 0 && ReadPlans(DEFINITIONS + WriteChanges(originals, originals, 0)) == originals);
+	CHECK(ReadQfe(WriteChanges(read, originals, 12)) == 12 && ReadPlans(DEFINITIONS + WriteChanges(read, originals, 12)) == read);
+	CHECK(ReadQfe(WriteChanges(read, originals)) == -1);
 
 	// It is shown and left out by map, not by layer.
 	const std::shared_ptr<const SectorData> sector = LoadSector(folder + "\\test.sct");
@@ -470,7 +492,7 @@ static void TestMapEdit(const std::string& folder)
 	{
 		std::vector<MapPlan> plans = maps->plans;
 		plans[map] = Change(*maps, map, &originals[map], what, on);
-		CHECK(ReadPlans(DEFINITIONS + WritePlans(plans, originals)) == plans);
+		CHECK(ReadPlans(DEFINITIONS + WriteChanges(plans, originals)) == plans);
 		maps = BuildMapSet(DEFINITIONS, plans, sector.get());
 		CHECK(StateOf(what, KeysOn(*maps, map), maps->plans[map]) == (on ? Ticked::Yes : Ticked::No));
 	};
@@ -594,7 +616,7 @@ static void TestAllEdits(const std::string& definitions, const SectorData* secto
 				expected.erase(key);
 		std::vector<MapPlan> plans = maps->plans;
 		plans[map] = Change(*maps, map, &originals[map], choice, on);
-		CHECK(ReadPlans(definitions + "\n" + WritePlans(plans, originals)) == plans);
+		CHECK(ReadPlans(definitions + "\n" + WriteChanges(plans, originals)) == plans);
 		maps = BuildMapSet(definitions, plans, sector);
 		const MapKeys now = KeysOn(*maps, map);
 		CHECK(now == expected && maps->problems.empty() && ListMissing(*maps, map).children.empty());
@@ -1466,8 +1488,17 @@ static void TestWeather()
 	CHECK(ReadingsOf(WeatherOfMetar("EGTE 280650Z 9999 09/09"), maps).fields[2][0] == "100" && ReadingsOf(WeatherOfMetar("EGTE 280650Z 9999 09/10"), maps).fields[2][0] == "100");
 	pressure = ReadingsOf(WeatherOfMetar("EGTE 280650Z 02003KT 9999 09/// Q////"), maps);
 	CHECK(pressure.fields[0][0] == "09" && pressure.fields[1][0].empty() && pressure.fields[2][0].empty() && pressure.fields[0][1].empty() && pressure.fields[1][1].empty() && pressure.fields[2][1].empty());
-	maps.qfe = 0;
+	maps.qfe = -1;
 	CHECK(ReadingsOf(evening, maps).fields[0][1] == "1022" && ReadingsOf(evening, maps).fields[1][1].empty());
+	// By the sea it is the same.
+	maps.qfe = 0;
+	CHECK(ReadingsOf(evening, maps).fields[1][1] == "1022");
+	CHECK(QfeOf("3") == 3 && QfeOf(" 12 ") == 12 && QfeOf("0") == 0 && QfeOf("200") == LARGEST_QFE);
+	for (const char* wrong : { "", " ", "201", "1013", "99999999999", "-3", "3.5", "3 hPa", "x", "1 2" })
+		CHECK(QfeOf(wrong) == -1);
+	CHECK(ReadQfe("; QFE:1\nNAME:x\nQFE:3\r\nQFE:7\r\nQFE:x\n") == 7 && ReadQfe("NAME:QFE\n") == -1 && ReadQfe("") == -1);
+	CHECK(BuildMapSet("QFE:3\nQFE:0\n", nullptr)->qfe == 0 && BuildMapSet("NAME:x\n", nullptr)->qfe == -1);
+	CHECK(BuildMapSet("QFE:1010\n", nullptr)->qfe == -1 && BuildMapSet("QFE:1010\n", nullptr)->problems.size() == 1);
 	CHECK(ReadingsOf(Weather(), maps).note == "NO METAR" && ReadingsOf(Weather(), maps).fields[0][0].empty());
 
 	const SYSTEMTIME june = { 2022, 6, 4, 16, 20, 5, 0, 0 };
@@ -1803,6 +1834,59 @@ static void TestPanelPlaces()
 		}
 }
 
+// How far a place is from the nearest of these lines, in nm.
+static double DistanceTo(const GeoPoint& place, const std::vector<const MapLine*>& lines, const MapLine* except)
+{
+	double nearest = 1e9;
+	const double wide = std::cos(place.lat * RADIAN) * 60.0;
+	const auto flat = [&](const GeoPoint& point) { return Point{ (point.lon - place.lon) * wide, (point.lat - place.lat) * 60.0 }; };
+	for (const MapLine* line : lines)
+		for (std::size_t i = 0; line != except && i + 1 < line->points.size(); ++i)
+		{
+			const Point from = flat(line->points[i]), to = flat(line->points[i + 1]);
+			const double x = to.x - from.x, y = to.y - from.y, square = x * x + y * y;
+			const double along = square == 0.0 ? 0.0 : std::clamp(-(from.x * x + from.y * y) / square, 0.0, 1.0);
+			nearest = std::min(nearest, std::hypot(from.x + along * x, from.y + along * y));
+		}
+	return nearest;
+}
+
+// The minimum altitudes of Yeovilton are fine lines without a gap: each ends on another one.
+static void TestYeovilton(const MapSet& maps)
+{
+	std::vector<const MapLine*> lines;
+	std::size_t first = 0;
+	for (const char* name : { "smaa", "smaamore" })
+	{
+		const auto layer = std::find_if(maps.layers.begin(), maps.layers.end(), [&](const MapLayer& one) { return one.name == name; });
+		CHECK(layer != maps.layers.end());
+		if (layer == maps.layers.end())
+			return;
+		for (const MapLine& line : layer->lines)
+			lines.push_back(&line);
+		for (std::size_t i = first; i < lines.size(); ++i)
+		{
+			CHECK(lines[i]->width == 1 && lines[i]->style == LineStyle::Solid && lines[i]->points.size() > 1);
+			if (DistanceNm(lines[i]->points.front(), lines[i]->points.back()) < 0.001)
+				continue;		// a whole circle
+			for (const GeoPoint& end : { lines[i]->points.front(), lines[i]->points.back() })
+			{
+				const double gap = DistanceTo(end, lines, lines[i]);
+				CHECK(gap < 0.01);
+				if (gap >= 0.01)
+					std::printf("a gap of %.3f nm at %.4f, %.4f\n", gap, end.lat, end.lon);
+			}
+			// No corner shows in the circles.
+			for (std::size_t j = 0; lines[i]->points.size() > 8 && j + 1 < lines[i]->points.size(); ++j)
+				CHECK(DistanceNm(lines[i]->points[j], lines[i]->points[j + 1]) < 0.71);
+		}
+		first = lines.size();
+	}
+	CHECK(first > 30);
+	const VideoMap *photograph = maps.Find(1), *plus = maps.Find(2);
+	CHECK(photograph != nullptr && plus != nullptr && plus->layers.size() > photograph->layers.size());
+}
+
 // The map file of each airport that came with the plugin, and the one for all others.
 static void TestAirportFile(const std::string& folder, const std::string& airport, const SectorData* sector, bool blank = false)
 {
@@ -1815,6 +1899,8 @@ static void TestAirportFile(const std::string& folder, const std::string& airpor
 		std::printf("%s: %s\n", airport.c_str(), problem.c_str());
 	CHECK(maps->problems.empty() && maps->airfieldName == airport && maps->located && !maps->runways.empty() && !maps->maps.empty());
 	CHECK(maps->title == NameIn(definitions, airport) && (blank || !maps->codes.empty()));
+	if (airport == "EGDY" && !blank)
+		TestYeovilton(*maps);
 	Console console;
 	console.SetMaps(maps.get());
 	CHECK(maps->Find(console.Usual().map) != nullptr);

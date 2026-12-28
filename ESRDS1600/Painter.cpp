@@ -302,7 +302,7 @@ void Painter::MakeFonts(HDC context, const Frame& frame)
 {
 	const Layout& layout = frame.layout;
 	const Settings& settings = frame.console->settings;
-	const int height = HeightOf(layout.map), window = frame.window == nullptr ? 0 : frame.window->PlaceOn(layout.screen).text;
+	const int height = layout.textHeight, window = frame.window == nullptr ? 0 : frame.window->PlaceOn(layout.screen).text;
 	const std::vector<int> key = { height, layout.text, WidthOf(layout.cells[0]), window, settings.font, settings.mapText, settings.labelText,
 		settings.smooth, settings.largeLabels, WidthOf(layout.inset), HeightOf(layout.inset) };
 	if (key == m_FontKey)

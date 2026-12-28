@@ -35,6 +35,7 @@ public:
 	virtual void OnAirportRunwayActivityChanged(void);
 	virtual bool OnCompileCommand(const char* sCommandLine);
 	virtual void OnTimer(int Counter);
+	virtual void OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area);
 
 	// Those that there is a map file for, inside the plugin or beside it, by their codes.
 	std::vector<ESRDS1600::AirportName> Airports() const;
@@ -58,6 +59,9 @@ public:
 	// Opens the map editor for this display.
 	void EditMaps(CExeterScreen& screen);
 
+	// Lets the user set the QFE of an airport, in a menu of EuroScope.
+	void OpenQfeMenu(const std::string& airport, POINT point);
+
 	// In the message window of EuroScope.
 	void Tell(const std::string& message, const char* about = "Maps");
 
@@ -67,6 +71,7 @@ private:
 	{
 		std::string text;
 		std::vector<ESRDS1600::MapPlan> originals, plans;
+		int originalQfe = -1, qfe = -1;		// of the map file, and of the user when that is another
 		unsigned long long stamp = 0;	// of the file with the changes
 	};
 
@@ -102,9 +107,13 @@ private:
 
 	static Definitions ReadDefinitions(const std::string& airport);
 	static Made Make(const std::string& airport, const ESRDS1600::SectorData* sector);
+	static std::shared_ptr<const ESRDS1600::MapSet> BuildMaps(const Definitions& definitions, const ESRDS1600::SectorData* sector);
 	Airport& Use(const std::string& airport);
 	void ShowInEditor();
 	void ChangeMaps(const std::vector<ESRDS1600::MapPlan>& plans);
+	void ChangeQfe(int qfe);
+	// Gives what there is to say to the user, which is nothing when all went well.
+	std::string SaveChanges(const std::string& airport, const std::vector<ESRDS1600::MapPlan>& plans, int qfe);
 	static void CALLBACK Tick(HWND window, UINT message, UINT_PTR timer, DWORD time);
 	void OnTick();
 	void LookUpRunways();
@@ -121,6 +130,11 @@ private:
 	ESRDS1600::MapEditor m_Editor;
 	CExeterScreen* m_Edited = NULL;	// the display that the map editor was opened from
 	std::string m_EditedAirport;	// that the editor has the maps of
+	// EuroScope may tell both the plugin and the display what was chosen, so each step counts once.
+	enum class QfeStep { None, Menu, Entry };
+	QfeStep m_QfeStep = QfeStep::None;
+	std::string m_QfeAirport;		// that the menu was opened for
+	POINT m_QfePoint = {};
 	std::map<std::string, Report> m_Reports;		// by station
 	ULONGLONG m_RunwaysTime = 0;	// when they were looked up; 0 is not yet
 	ESRDS1600::DirectionFinder m_DirectionFinder;

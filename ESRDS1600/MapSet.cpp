@@ -18,6 +18,9 @@ namespace
 // Long coastlines are cut up, so that the parts off the screen can be passed over.
 const std::size_t LONGEST_LINE = 200;
 
+// A large circle is made of pieces of this many nm, which are too short to look like straight lines.
+const double LONGEST_CHORD = 0.5;
+
 // How far a free text may have moved from one sector file to the next.
 const double MOVED_NM = 3.0;
 
@@ -119,7 +122,7 @@ void Align(std::vector<std::vector<GeoPoint>>& rings)
 std::vector<GeoPoint> Arc(const GeoPoint& centre, double radius, double from, double to)
 {
 	const double turn = to > from ? to - from : to - from + 360.0;
-	const int steps = std::max(2, static_cast<int>(std::lround(turn / 5.0)));
+	const int steps = std::max({ 2, static_cast<int>(std::lround(turn / 5.0)), static_cast<int>(std::ceil(turn * RADIAN * radius / LONGEST_CHORD)) });
 	std::vector<GeoPoint> points;
 	for (int step = 0; step <= steps; ++step)
 		points.push_back(Destination(centre, from + turn * step / steps, radius));
@@ -622,8 +625,8 @@ void Builder::Header(const std::vector<std::string_view>& fields, const std::str
 void Builder::ReadSite(const std::vector<std::string_view>& fields, const std::string& line)
 {
 	const std::string_view kind = fields[0];
-	if (kind == "QFE" && fields.size() == 2)
-		m_Maps.qfe = ToInt(fields[1]);
+	if (kind == "QFE" && fields.size() == 2 && QfeOf(fields[1]) >= 0)
+		m_Maps.qfe = QfeOf(fields[1]);
 	else if (kind == "NAME" && fields.size() == 2)
 		m_Maps.title = std::string(fields[1]);
 	else if (kind == "RUNWAY" && fields.size() == 2)
@@ -801,6 +804,30 @@ std::string WithPlace(const MapSet& maps, const std::string& text, const GeoPoin
 	char at[48];
 	std::snprintf(at, sizeof at, "   %.1fnm %03d", DistanceNm(maps.radar, place), bearing == 0 ? 360 : bearing);
 	return text + at;
+}
+
+int QfeOf(std::string_view text)
+{
+	const auto isBlank = [](char letter) { return letter == ' ' || letter == '\t'; };
+	while (!text.empty() && isBlank(text.front()))
+		text.remove_prefix(1);
+	while (!text.empty() && isBlank(text.back()))
+		text.remove_suffix(1);
+	if (text.empty() || text.size() > 3 || !std::all_of(text.begin(), text.end(), [](char letter) { return letter >= '0' && letter <= '9'; }))
+		return -1;
+	const int qfe = ToInt(text);
+	return qfe <= LARGEST_QFE ? qfe : -1;
+}
+
+int ReadQfe(const std::string& definitions)
+{
+	int qfe = -1;
+	LineReader lines(definitions);
+	std::string_view line;
+	while (lines.Next(line))
+		if (line.substr(0, 4) == "QFE:" && QfeOf(line.substr(4)) >= 0)
+			qfe = QfeOf(line.substr(4));
+	return qfe;
 }
 
 std::vector<MapPlan> ReadPlans(const std::string& definitions)

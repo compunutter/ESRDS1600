@@ -34,7 +34,7 @@ A view of the type **Exeter Radar** is for Exeter, as it always was. One of the 
 |---|---|
 | The airport, and everything that is set on the panel and in the settings window | The view, `.asr`. Save it after changing them |
 | Colours, layers, maps, radar head, codes, transition altitude and first settings of an airport | A map file for each. Those of the four airports are built into the plugin. A copy beside the DLL is used instead |
-| What was changed with the map editor | A file for each airport beside the DLL, for all profiles |
+| What was changed with the map editor, and the QFE that was set on the pressure display | A file for each airport beside the DLL, for all profiles |
 
 | Airport | Map file | Changes |
 |---|---|---|
@@ -52,7 +52,7 @@ The panel, the menu and what the buttons do are those of Exeter, because they ar
 
 | Airport | Known from the photograph | Not known, or a guess |
 |---|---|---|
-| Yeovilton | The box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are those of the photograph, as the sector file has those of another year. The colours are measured in two pictures of the RDS1600 at Brize Norton that were taken from the computer itself, as the photograph is paler than the screen | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. One more altitude at the left edge cannot be read. The colours of the Mode S page, the coast and the aircraft, which are not in the pictures of Brize Norton. Maps 2 to 4 |
+| Yeovilton | The box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are those of the photograph, as the sector file has those of another year. Their lines were measured in a more exact picture from [issue 2](https://github.com/compunutter/ESRDS1600/issues/2), which agrees with the photograph to about 0.15 nm. The colours are measured in two pictures of the RDS1600 at Brize Norton that were taken from the computer itself, as the photograph is paler than the screen | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. One more altitude at the left edge cannot be read. The minimum altitude lines more than about 28 nm out, which the photograph does not reach, are from the picture alone. It also has the rest of the 15 nm circle and one more arc. The photograph shows none of these, so only map 2 has them, as **Minimum altitudes, further lines** in the [map editor](#changing-the-maps). The colours of the Mode S page, the coast and the aircraft, which are not in the pictures of Brize Norton. Maps 2 to 4 |
 | Southend | Colours, the box, the Mode S page, `Southend Selex`. The transition level in it fits a transition altitude of 6000 feet. Places that are not in the sector file are right to about 1 nm | What the green line in the west and the coloured areas on map 3 are. The primary radar is off in the photograph and on here. All map names |
 | Teesside | Colours, the panel on the right, the inset with the final for 23, the map name, which can almost be read | The size of the filled finals, the transition altitude of 6000 feet, and all other maps |
 
@@ -242,7 +242,16 @@ Directions are magnetic, in tens of degrees. The names of the rows are those of 
 
 ![The pressure display](docs/pressure.png)
 
-The QNH here is always that of the METAR, also when another one has been keyed in on the radar. QFE is that of the threshold, 3 hPa less at Exeter, as the vMATS has it. At the others it is empty, unless the map file has a `QFE` line. A METAR leaves out the tenths that the real display has. Humidity is worked out from the temperature and the dewpoint. TL is the transition level for that QNH.
+The QNH here is always that of the METAR, also when another one has been keyed in on the radar. QFE is that of the threshold, 3 hPa less at Exeter, as the vMATS has it. At the others it is empty until you set it. A METAR leaves out the tenths that the real display has. Humidity is worked out from the temperature and the dewpoint. TL is the transition level for that QNH.
+
+A right click on the display opens a menu for the QFE:
+
+| Choice | |
+|---|---|
+| Enter hPa below QNH | A whole number from 0 to 200, then Enter. It is about 1 for every 28 ft that the threshold is above the sea, so 3 for 75 ft |
+| Back to & | What came with the plugin for this airport |
+
+It is kept for the airport in the same file as [changes to the maps](#changing-the-maps), so all profiles have it, and it stays when the plugin is updated.
 
 #### RVR
 
@@ -271,7 +280,7 @@ The real one also has the setting of the runway lights at the top right, as `30%
 |---|---|
 | Font | Arial is the one that looks like the photographs |
 | Panel text | 70 to 140 %. The status part grows with it, the inset gives way, and the buttons stay the same. Above 100 % the panel gets wider too |
-| Map text | 50 to 200 %. Names, symbols and the numbers of the compass |
+| Map text | 50 to 200 %. Names, symbols, altitudes and the numbers of the compass. Unlike the text on the panel, they and the labels stay as they are when the chat of EuroScope is opened or closed |
 | Label text | 50 to 200 %. Labels, plots and vectors. **LABELS > LARGE** adds a quarter to it |
 | Weather size | 60 to 200 %, for all three weather displays |
 | Text edges | SHARP as on the real display, or SMOOTH |
@@ -318,7 +327,7 @@ A change shows on the radar at once and is saved at once. It is for that map onl
 
 The ticks of the RNP fixes mean that they can be shown. **RNP fixes of the runway in use** has those of both runways, and **MAPS > RNP FIXES** says which of them there are at the moment. **RNP fixes 08** and **RNP fixes 26** are always shown on a map that has only them.
 
-The changes are in `ESRDS1600_MyMaps.txt` beside the DLL, and for other airports in a file with their code, see [above](#where-everything-is-kept). All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and it is gone when none is. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
+The changes are in `ESRDS1600_MyMaps.txt` beside the DLL, and for other airports in a file with their code, see [above](#where-everything-is-kept). All profiles that load the plugin from there have them, and they stay when the plugin is updated. The file has only the maps that were changed, and the QFE if you [set one](#temperature-and-pressure). It is gone when there is neither. Without it all maps are as they came. A map that was changed does not follow later changes to the one that came with the plugin, until it is restored. When something that you added is no longer in the sector file, the message box says so, and it is under **Not found** at the end of the list, where it can be taken off.
 
 A line in that file can be changed by hand, for another colour or style, and `.rds reload` reads it again:
 
@@ -350,6 +359,7 @@ The files of the other airports have the same lines, and some that Exeter does n
 |---|---|
 | `RADAR:EGDY:60` | The radar head by the name of a place in the sector file |
 | `RUNWAY:08` | The runway that comes first on the panel |
+| `QFE:3` | How many hPa the QFE is below the QNH |
 | `RINGS:DASH:NUMBERED` | Range rings as `DOT` or `DASH`, and `NUMBERED` or `PLAIN` |
 | `SET:Range:20` | What a new display has. The names are those in a saved view without `Exeter` in front |
 | `FILL:AIRSPACE:One CTA\|Two CTA:cta:40` | Areas from the sector file, filled as one, with the colour and how much of it in per cent |
@@ -376,7 +386,7 @@ Open `ESRDS1600.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`
 
 | Program | Checks |
 |---|---|
-| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps, version numbers, and that the sector file has every name that the maps of each airport use |
+| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps and to the QFE, version numbers, that the minimum altitudes of Yeovilton have no gaps, and that the sector file has every name that the maps of each airport use |
 | `adapter\run.exe <ESRDS1600.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, the look for a new version without going online, unloading. With `display`, `more`, `maps`, `airports` or `updates` behind it, it runs only that part. All five can run at the same time with a folder for each, and take about half a minute then |
 | `direction_finder.exe <port> <seconds>` | The direction finder, against `node tests\fake_trackaudio.js <port>` |
 | `render.exe <sector file> <map file> <picture.bmp>` | Draws the display with example traffic |

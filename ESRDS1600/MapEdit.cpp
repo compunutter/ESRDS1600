@@ -341,9 +341,11 @@ const MapPlan* FindPlan(const std::vector<MapPlan>& plans, int number)
 	return found == plans.end() ? nullptr : &*found;
 }
 
-std::string WritePlans(const std::vector<MapPlan>& plans, const std::vector<MapPlan>& originals)
+std::string WriteChanges(const std::vector<MapPlan>& plans, const std::vector<MapPlan>& originals, int qfe)
 {
 	std::string text;
+	if (qfe >= 0)
+		text += "QFE:" + std::to_string(qfe) + "\r\n";
 	for (const MapPlan& original : originals)
 		if (FindPlan(plans, original.number) == nullptr)
 			text += "NOMAP:" + std::to_string(original.number) + "\r\n";
@@ -363,9 +365,10 @@ std::string WritePlans(const std::vector<MapPlan>& plans, const std::vector<MapP
 	}
 	if (text.empty())
 		return text;
-	return "; The maps that were changed with the map editor of ESRDS1600. Without this file they are as they came.\r\n"
+	return "; What was changed in ESRDS1600: maps with its map editor, and the QFE by a right click on the pressure\r\n"
+		"; display. Without this file all of it is as it came.\r\n"
 		"; What the lines mean is in ESRDS1600_Maps.txt. The colour, line and text style of a WITH line can be\r\n"
-		"; changed by hand, and .rds reload reads them. The editor keeps such lines, but no others.\r\n" + text;
+		"; changed by hand, and .rds reload reads them. The plugin keeps such lines, but no others.\r\n" + text;
 }
 
 } // namespace ESRDS1600

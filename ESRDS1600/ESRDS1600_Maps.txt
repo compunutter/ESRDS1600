@@ -14,7 +14,8 @@
 ;   RADAR:latitude:longitude:range in nm            the primary radar head, which the rings, the compass
 ;                                                   and the range and bearing of the cursor start from
 ;   AIRFIELD:icao                                   for the inset and the direction finder
-;   QFE:hPa                                         how much less than the QNH it is
+;   QFE:hPa                                         how much less than the QNH it is. A right click on
+;                                                   the pressure display sets another one
 ;   NAME:text                                       what the airport is called
 ;   TRANSITION:altitude:layer                       the transition altitude, and by how many feet the
 ;                                                   transition level has to be above it

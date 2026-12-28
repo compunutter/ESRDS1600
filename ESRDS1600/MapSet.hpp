@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -128,7 +129,7 @@ struct MapSet
 	std::string airfieldName;			// its ICAO code
 	std::string title;					// its name for the user, as "Exeter"
 	GeoPoint airfield;
-	int qfe = 0;						// hPa less than the QNH; 0 is not known
+	int qfe = -1;						// hPa less than the QNH; -1 is not known
 	GeoPoint radar;
 	double radarRange = 60.0;
 	bool located = false;				// the place of the radar is known
@@ -148,6 +149,12 @@ struct MapSet
 	Color ColorOf(const std::string& name, const std::string& otherwise) const;
 	const VideoMap* Find(int number) const;
 };
+
+// How much less than the QNH the QFE is, as a number from 0 to the largest. Anything else is -1.
+const int LARGEST_QFE = 200;		// hPa, as at more than 5000 ft
+int QfeOf(std::string_view text);
+// As the text of a map file says. When it says so twice, the last counts.
+int ReadQfe(const std::string& definitions);
 
 // The maps in the text of a map file. One that is there twice is as the last says.
 std::vector<MapPlan> ReadPlans(const std::string& definitions);

@@ -46,6 +46,7 @@ struct Layout
 	bool tall = false;
 	bool box = false;
 	int text = 14;				// height of the panel's text
+	int textHeight = 0;			// of the map, that its own text is sized by
 
 	// On the filter page, which takes the place of the inset. Measured in the picture of an RDS1600.
 	RECT FilterCell(int row, int column) const
@@ -168,6 +169,7 @@ inline Layout MakeLayout(const RECT& screen, const Settings& settings = Settings
 		layout.menu = part(layout.panel, 0.0, 2.0 / 3.0, 1.0, 1.0);
 	}
 
+	layout.textHeight = HeightOf(layout.map);
 	layout.status = part(text, 0.0, 0.0, 1.0, layout.box ? 0.80 : 0.57);
 	const RECT row = layout.box ? part(text, 0.0, 0.80, 1.0, 0.895) : part(text, 0.0, 0.57, 1.0, 0.635);
 	const double flagEdges[FLAG_COUNT + 1] = { 0.015, 0.16, 0.36, 0.555, 0.73, 0.985 };
@@ -193,6 +195,17 @@ inline Layout MakeLayout(const RECT& screen, const Settings& settings = Settings
 	layout.entry = part(layout.menu, 0.05, 0.03, 0.95, 0.27);
 	layout.clear = part(layout.menu, 0.74, 0.36, 0.95, 0.60);
 	layout.accept = part(layout.menu, 0.74, 0.68, 0.95, 0.92);
+	return layout;
+}
+
+// The same, above the chat of EuroScope. The panel has to fit in what the chat leaves, but the text on
+// the map stays as large as it is without the chat.
+inline Layout MakeLayoutAbove(LONG chat, const RECT& screen, const Settings& settings, bool menu)
+{
+	RECT above = screen;
+	above.bottom = std::min(chat, screen.bottom);
+	Layout layout = MakeLayout(above, settings, menu);
+	layout.textHeight = MakeLayout(screen, settings, menu).textHeight;
 	return layout;
 }
 
