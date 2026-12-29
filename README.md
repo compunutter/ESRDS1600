@@ -52,11 +52,19 @@ The panel, the menu and what the buttons do are those of Exeter, because they ar
 
 | Airport | Known from the photograph | Not known, or a guess |
 |---|---|---|
-| Yeovilton | The box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are those of the photograph, as the sector file has those of another year. Their lines were measured in a more exact picture from [issue 2](https://github.com/compunutter/ESRDS1600/issues/2), which agrees with the photograph to about 0.15 nm. The colours are measured in two pictures of the RDS1600 at Brize Norton that were taken from the computer itself, as the photograph is paler than the screen | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. One more altitude at the left edge cannot be read. The minimum altitude lines more than about 28 nm out, which the photograph does not reach, are from the picture alone. It also has the rest of the 15 nm circle and one more arc. The photograph shows none of these, so only map 2 has them, as **Minimum altitudes, further lines** in the [map editor](#changing-the-maps). The colours of the Mode S page, the coast and the aircraft, which are not in the pictures of Brize Norton. Maps 2 to 4 |
+| Yeovilton | The box, the Mode S page, rings with numbers, codes in place of callsigns, map 1. Places that are not in the sector file are right to about 0.2 nm. The minimum altitudes are not from the photograph but from a newer chart, [below](#minimum-altitudes-at-yeovilton). The colours are measured in two pictures of the RDS1600 at Brize Norton that were taken from the computer itself, as the photograph is paler than the screen | The names of the two radars, which are blurred. What the white line around the area is, and two of the marks. Whether the real display has the minimum altitudes of the newer chart by now. The colours of the Mode S page, the coast and the aircraft, which are not in the pictures of Brize Norton. Maps 2 to 4 |
 | Southend | Colours, the box, the Mode S page, `Southend Selex`. The transition level in it fits a transition altitude of 6000 feet. Places that are not in the sector file are right to about 1 nm | What the green line in the west and the coloured areas on map 3 are. The primary radar is off in the photograph and on here. All map names |
 | Teesside | Colours, the panel on the right, the inset with the final for 23, the map name, which can almost be read | The size of the filled finals, the transition altitude of 6000 feet, and all other maps |
 
 The codes that each gives out, for the warning of two aircraft with the same one, are those of its positions in the UK sector file.
+
+### Minimum altitudes at Yeovilton
+
+![Yeovilton with all minimum altitudes](docs/yeovilton_altitudes.png)
+
+They are those of the ATC Surveillance Minimum Altitude chart in the UK Mil AIP (AD 2 - EGDY - 1 - 25, 20 FEB 25), which came with [issue 2](https://github.com/compunutter/ESRDS1600/issues/2). The lines and the places of the heights are read from the drawing in the file, and not measured in a picture. The heights are the ones in bold type, which are above the QNH. The approach areas (FAVA) and their heights are left out.
+
+The photograph of May 2024 has 2000 where the chart has 3000, and does not show the whole 15 nm circle. The part that it does not show is **Minimum altitudes, rest of the 15 nm circle** in the [map editor](#changing-the-maps). The minimum altitudes do not follow the AIRAC cycle, so check them when there is a newer chart.
 
 ## The real display
 
@@ -386,7 +394,7 @@ Open `ESRDS1600.sln` in Visual Studio, or run MSBuild with `Release` and `Win32`
 
 | Program | Checks |
 |---|---|
-| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps and to the QFE, version numbers, that the minimum altitudes of Yeovilton have no gaps, and that the sector file has every name that the maps of each airport use |
+| `unit_tests.exe <sector file> <map file>` | Geometry, menu, filters, settings window, weather displays, cursor, labels, messages, the three layouts, changes to the maps and to the QFE, version numbers, that the minimum altitudes of Yeovilton have no gaps and are the ten of the chart, and that the sector file has every name that the maps of each airport use |
 | `adapter\run.exe <ESRDS1600.dll> <sector file> <folder>` | The finished plugin in a stand-in for EuroScope: opening, clicking, dragging, saving, the map editor, changing the airport, the look for a new version without going online, unloading. With `display`, `more`, `maps`, `airports` or `updates` behind it, it runs only that part. All five can run at the same time with a folder for each, and take about half a minute then |
 | `direction_finder.exe <port> <seconds>` | The direction finder, against `node tests\fake_trackaudio.js <port>` |
 | `render.exe <sector file> <map file> <picture.bmp>` | Draws the display with example traffic |

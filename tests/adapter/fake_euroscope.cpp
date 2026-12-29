@@ -1708,7 +1708,7 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 	const std::vector<DWORD> usual = PixelsOf(Panel().map);
 	Tick("Minimum altitudes");
 	Wait(100);
-	CHECK(TickOf("Minimum altitudes") == 0 && Has(mine, "MAP:1:YEOVILTON:") && !Has(mine, "smaa") && PixelsOf(Panel().map) != usual);
+	CHECK(TickOf("Minimum altitudes") == 0 && Has(mine, "MAP:1:YEOVILTON:") && !Has(mine, "smaa,") && Has(mine, ",smaamore,") && PixelsOf(Panel().map) != usual);
 	CHECK(GetFileAttributesA(exeters.c_str()) == INVALID_FILE_ATTRIBUTES);
 	// It goes along with the display.
 	g_Looks = exeter;

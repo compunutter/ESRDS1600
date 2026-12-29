@@ -15,7 +15,7 @@
 namespace ESRDS1600
 {
 
-const char* const VERSION = "0.6.0";
+const char* const VERSION = "0.6.1";
 const char* const RELEASES = "https://github.com/compunutter/ESRDS1600/releases/latest";
 
 namespace

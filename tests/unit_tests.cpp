@@ -1851,10 +1851,12 @@ static double DistanceTo(const GeoPoint& place, const std::vector<const MapLine*
 	return nearest;
 }
 
-// The minimum altitudes of Yeovilton are fine lines without a gap: each ends on another one.
+// The minimum altitudes of Yeovilton are fine lines without a gap: each ends on another one. The heights are
+// those in bold type on the chart, each clear of the lines round its area.
 static void TestYeovilton(const MapSet& maps)
 {
 	std::vector<const MapLine*> lines;
+	std::vector<const MapMark*> heights;
 	std::size_t first = 0;
 	for (const char* name : { "smaa", "smaamore" })
 	{
@@ -1864,6 +1866,8 @@ static void TestYeovilton(const MapSet& maps)
 			return;
 		for (const MapLine& line : layer->lines)
 			lines.push_back(&line);
+		for (const MapMark& mark : layer->marks)
+			heights.push_back(&mark);
 		for (std::size_t i = first; i < lines.size(); ++i)
 		{
 			CHECK(lines[i]->width == 1 && lines[i]->style == LineStyle::Solid && lines[i]->points.size() > 1);
@@ -1882,9 +1886,32 @@ static void TestYeovilton(const MapSet& maps)
 		}
 		first = lines.size();
 	}
-	CHECK(first > 30);
-	const VideoMap *photograph = maps.Find(1), *plus = maps.Find(2);
-	CHECK(photograph != nullptr && plus != nullptr && plus->layers.size() > photograph->layers.size());
+	CHECK(first > 28);
+	std::vector<std::string> texts;
+	for (const MapMark* height : heights)
+	{
+		texts.push_back(height->text);
+		CHECK(height->symbol == Symbol::None && height->style == TextStyle::Large && DistanceTo(height->position, lines, nullptr) > 1.4);
+	}
+	std::sort(texts.begin(), texts.end());
+	CHECK(texts == std::vector<std::string>({ "1800", "2100", "2100", "2200", "2200", "2300", "2600", "2800", "2800", "3000" }));
+	// Which of them is the nearest to a place, and how far that is.
+	const auto at = [&](double bearing, double distance, const char* text)
+	{
+		const GeoPoint place = Destination(maps.airfield, bearing, distance);
+		const auto nearest = std::min_element(heights.begin(), heights.end(), [&](const MapMark* one, const MapMark* other)
+			{ return DistanceNm(place, one->position) < DistanceNm(place, other->position); });
+		return nearest != heights.end() && (*nearest)->text == text && DistanceNm(place, (*nearest)->position) < 1.5;
+	};
+	CHECK(at(345, 5, "1800") && at(323, 11.5, "2100") && at(3, 13.7, "3000") && at(22, 13, "2300") && at(351, 18.4, "2200") && at(127, 15.8, "2200"));
+	CHECK(at(112, 25, "2100") && at(260, 25.6, "2600") && at(339, 37.4, "2800") && at(282, 35.4, "2800"));
+	// The first two maps have all of them.
+	for (int number : { 1, 2 })
+		for (const char* name : { "smaa", "smaamore" })
+		{
+			const VideoMap* map = maps.Find(number);
+			CHECK(map != nullptr && std::any_of(map->layers.begin(), map->layers.end(), [&](std::size_t layer) { return maps.layers[layer].name == name; }));
+		}
 }
 
 // The map file of each airport that came with the plugin, and the one for all others.
