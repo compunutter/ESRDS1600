@@ -1721,7 +1721,7 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 	CHECK(TextOf(Editor()) == "Yeovilton Radar - Edit Maps" && TickOf("Minimum altitudes") == 0);
 	Push(CLOSE_BUTTON);
 
-	// A right click on the pressure display opens a menu for the QFE, which Yeovilton comes without.
+	// A right click on the pressure display opens a menu for the QFE. Yeovilton comes with one.
 	CHECK(g_Screen->OnCompileCommand(".rds pressure"));
 	Draw();
 	const auto readings = [&] { return PixelsOf(Find(7, "pressure")->area); };
@@ -1751,18 +1751,18 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 		CHECK(g_World.entries == entries + 1 && g_World.entered == initial);
 		tell(g_World.entry, text);
 	};
-	const std::vector<DWORD> none = readings();
+	const std::vector<DWORD> original = readings();
 	for (told = 1; told <= 3; ++told)
 	{
-		openMenu("QFE: not set");
-		CHECK(g_World.elements[1].disabled);
-		enter("", "3");
-		CHECK(Has(mine, "\r\nQFE:3\r\n") && Has(mine, "MAP:1:YEOVILTON:") && readings() != none);
+		openMenu("QFE: QNH - 2");
+		CHECK(g_World.elements[1].disabled && g_World.elements[1].text == "Back to QNH - 2");
+		enter("2", "3");
+		CHECK(Has(mine, "\r\nQFE:3\r\n") && Has(mine, "MAP:1:YEOVILTON:") && readings() != original);
 		const std::vector<DWORD> three = readings();
 		openMenu("QFE: QNH - 3");
 		Save(folder + "\\airport_qfe.bmp");
 		enter("3", "0");
-		CHECK(Has(mine, "\r\nQFE:0\r\n") && !Has(mine, "QFE:3") && readings() != none && readings() != three);
+		CHECK(Has(mine, "\r\nQFE:0\r\n") && !Has(mine, "QFE:3") && readings() != original && readings() != three);
 		// One that makes no sense changes nothing, and nor does an empty one or one that nobody asked for.
 		openMenu("QFE: QNH");
 		CHECK(g_World.messages.empty());
@@ -1776,29 +1776,43 @@ void TestAirports(const std::string& folder, const GeoPoint& head)
 		tell(g_World.elements[1].function, "");
 		CHECK(g_World.messages.empty() && Has(mine, "\r\nQFE:0\r\n"));
 		openMenu("QFE: QNH");
-		CHECK(!g_World.elements[1].disabled && g_World.elements[1].text == "Back to not set");
+		CHECK(!g_World.elements[1].disabled && g_World.elements[1].text == "Back to QNH - 2");
 		tell(g_World.elements[1].function, g_World.elements[1].text);
-		CHECK(!Has(mine, "QFE:") && Has(mine, "MAP:1:YEOVILTON:") && readings() == none);
+		CHECK(!Has(mine, "QFE:") && Has(mine, "MAP:1:YEOVILTON:") && readings() == original);
 	}
 	told = 1;
 	// The map editor keeps it, and it does not need a map that was changed.
-	openMenu("QFE: not set");
-	enter("", "2");
+	openMenu("QFE: QNH - 2");
+	enter("2", "6");
 	CHECK(g_Screen->OnCompileCommand(".rds edit") && TickOf("Minimum altitudes") == 0);
 	Tick("Minimum altitudes");
 	Wait(100);
-	CHECK(TickOf("Minimum altitudes") == 2 && Has(mine, "\r\nQFE:2\r\n") && !Has(mine, "MAP:"));
+	CHECK(TickOf("Minimum altitudes") == 2 && Has(mine, "\r\nQFE:6\r\n") && !Has(mine, "MAP:"));
 	Push(CLOSE_BUTTON);
 	// What was written by hand in the meantime is not lost.
 	std::ofstream(mine, std::ios::binary) << "QFE:5\r\nNOMAP:3\r\n";
-	openMenu("QFE: QNH - 2");
-	enter("2", "4");
+	openMenu("QFE: QNH - 6");
+	enter("6", "4");
 	CHECK(g_World.messages.size() == 1 && g_World.messages[0].find("was changed by something else") != std::string::npos && Has(mine, "QFE:5"));
 	g_World.messages.clear();
 	Wait(1500);
 	openMenu("QFE: QNH - 5");
 	enter("5", "4");
 	CHECK(Has(mine, "\r\nQFE:4\r\n") && Has(mine, "NOMAP:3") && g_World.messages.empty());
+	// Southend comes without.
+	const std::string southends = folder + "\\ESRDS1600_EGMC_MyMaps.txt";
+	CHECK(goTo("EGMC") && middleIs(southend));
+	g_World.plugin->OnNewMetarReceived("EGMC", "EGMC 241050Z 25012KT 9999 FEW020 09/05 Q1013");
+	Draw();
+	const std::vector<DWORD> none = readings();
+	openMenu("QFE: not set");
+	CHECK(g_World.elements[1].disabled && g_World.elements[1].text == "Back to not set");
+	enter("", "3");
+	CHECK(Has(southends, "\r\nQFE:3\r\n") && Has(mine, "\r\nQFE:4\r\n") && readings() != none);
+	openMenu("QFE: QNH - 3");
+	CHECK(!g_World.elements[1].disabled && g_World.elements[1].text == "Back to not set");
+	tell(g_World.elements[1].function, g_World.elements[1].text);
+	CHECK(GetFileAttributesA(southends.c_str()) == INVALID_FILE_ATTRIBUTES && readings() == none);
 	// Exeter has one of its own, in its own file.
 	g_Looks = exeter;
 	CHECK(goTo("EGTE"));

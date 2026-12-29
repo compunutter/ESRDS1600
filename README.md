@@ -250,7 +250,7 @@ Directions are magnetic, in tens of degrees. The names of the rows are those of 
 
 ![The pressure display](docs/pressure.png)
 
-The QNH here is always that of the METAR, also when another one has been keyed in on the radar. QFE is that of the threshold, 3 hPa less at Exeter, as the vMATS has it. At the others it is empty until you set it. A METAR leaves out the tenths that the real display has. Humidity is worked out from the temperature and the dewpoint. TL is the transition level for that QNH.
+The QNH here is always that of the METAR, also when another one has been keyed in on the radar. QFE is that of the threshold, 3 hPa less at Exeter, as the vMATS has it, and 2 less at Yeovilton, where the [chart](#minimum-altitudes-at-yeovilton) has its datum at 52 ft. At the others it is empty until you set it. A METAR leaves out the tenths that the real display has. Humidity is worked out from the temperature and the dewpoint. TL is the transition level for that QNH.
 
 A right click on the display opens a menu for the QFE:
 

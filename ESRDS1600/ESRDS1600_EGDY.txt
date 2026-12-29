@@ -63,6 +63,8 @@ COLOUR:place:94:177:154
 RADAR:EGDY:60
 AIRFIELD:EGDY
 RUNWAY:08
+; The chart of the minimum altitudes, below, has the datum of the QFE at 52 ft.
+QFE:2
 TRANSITION:3000:1000
 ; The codes of the EGDY positions in the UK sector file.
 CODES:0201:0257

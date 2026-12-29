@@ -1926,6 +1926,7 @@ static void TestAirportFile(const std::string& folder, const std::string& airpor
 		std::printf("%s: %s\n", airport.c_str(), problem.c_str());
 	CHECK(maps->problems.empty() && maps->airfieldName == airport && maps->located && !maps->runways.empty() && !maps->maps.empty());
 	CHECK(maps->title == NameIn(definitions, airport) && (blank || !maps->codes.empty()));
+	CHECK(maps->qfe == (blank ? -1 : airport == "EGTE" ? 3 : airport == "EGDY" ? 2 : -1));
 	if (airport == "EGDY" && !blank)
 		TestYeovilton(*maps);
 	Console console;
